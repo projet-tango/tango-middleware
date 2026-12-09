@@ -9,7 +9,7 @@ It has two jobs:
 1. **Match the two worlds.** A camera you configure (USB, IP stream, or a phone) films the scene. AprilTags placed in the corners delimit the world, and every robot carries its own tag. The middleware detects the tags, computes the image → world homography, then publishes the robots' poses on ROS 2 at a fixed rate, both in metres and in GAMA coordinates.
 2. **Drive the robots.** For each robot, GAMA sends a *speed + heading* request. A controller turns it into a robot command, then the robot's own calibration (gains, dead zones, drift) adapts it to the hardware. Several controllers are provided, calibration is automatic, and you can write your own controllers: they are hot-reloaded.
 
-A **web administration interface** lets you set everything: camera, tags, GAMA frame, robots, controllers (with a code editor), calibration, manual driving, emergency stop, ROS network state (nodes, topics, reachable robots) and logs. Its **Start** tab is a step-by-step checklist that turns green as the setup progresses, every section has a **?** help bubble, and rarely needed settings are folded under *Advanced settings*.
+A **web administration interface** lets you set everything: camera, tags, GAMA frame, robots, controllers (with a code editor), calibration, manual driving, emergency stop, ROS network state (nodes, topics, reachable robots) and logs. It is built around the **scene**: a top-down plan of the field (GAMA grid, boundary tags, robots) with the live camera image as an inset. One status sentence and a sticky **Stop all** button (Space; hold one second to release) sit at the top; a slim rail on the left opens *Setup* (a checklist that turns green as the setup progresses), *Robots*, *Calibration*, *Camera* and *Expert* beside the scene; clicking a robot opens its inspector (state, go to a point, send home, hold-to-drive pad, calibration and tracking charts). *Present* mode shows the scene alone for a projector. Rarely needed settings are folded away.
 
 **Setup manual** (GitHub Pages, from [`docs/`](docs/)): a complete walk-through with screenshots — 3 differential robots, a square field delimited by 4 tags, a phone as the camera, a GAMA model ([`docs/gama/tango_demo.gaml`](docs/gama/tango_demo.gaml)): hardware, software, configuration, calibration and running the demo. To publish it: repository *Settings → Pages → Deploy from a branch*, branch `main`, folder `/docs`.
 
@@ -86,17 +86,17 @@ ROS 2 must be sourced in the service: pass `--ros-setup` (on Linux it is detecte
 
 ## Physical setup
 
-1. Print the tags: *Field & tags* tab → *Print boundary tags* / *Print robot tags* opens an A4 sheet at real size (print at 100 %, check the 100 mm ruler). Robot tags carry a FRONT arrow. *Download all* gives vector SVGs at real size and PNGs (`/print/tags`, `/api/tags/<id>.svg?size_mm=`, `/api/tags/archive.zip`).
+1. Print the tags: *Setup* panel → *Print boundary tags* / *Print robot tags* opens an A4 sheet at real size (print at 100 %, check the 100 mm ruler). Robot tags carry a FRONT arrow. *Download all* gives vector SVGs at real size and PNGs (`/print/tags`, `/api/tags/<id>.svg?size_mm=`, `/api/tags/archive.zip`).
 2. Place **at least 4 boundary tags** on the floor, usually in the corners. In *World & GAMA*, enter each tag's `id` and the position of its **centre** in metres. These positions define the physical frame: x to the right, y "up", angles counter-clockwise.
 3. Stick a tag on every robot, with the top of the tag facing the robot's front. The small remaining offset is measured by the `heading_offset` calibration. In *Robots*, declare each robot's name, `tag_id` and output.
 4. In *Camera & detection*, choose the source: a USB index (the *Detect local cameras* button lists them), a video file, an RTSP/HTTP URL, or `mobile` for a phone. Set the resolution, fps, FOURCC, exposure and rotation. Add the intrinsics if the lens distorts the image a lot.
 5. In *World & GAMA*, set the GAMA world size (`width` × `height`). By default the tags' bounding box maps to the whole GAMA world.
-6. Check that the *Setup checks* card (dashboard and camera tab) is green, with a robot driving across the area.
-7. Run the **full** calibration for each robot (Robots tab), then test with manual driving.
+6. Check that the *Setup checks* card (*Setup* and *Camera* panels) is green, with a robot driving across the area.
+7. Run the **full** calibration for each robot (*Calibration* panel), then test with manual driving.
 
 ### Setup checks (lighting and image quality)
 
-The middleware continuously measures whether the image is good enough for reliable tracking, mostly **on the tags themselves**: each detected tag is rectified and every bit is read and compared with the bit pattern it should have. Results (ok / warn / bad, with advice) are shown in the *Setup checks* card, as a `setup` badge in the header (hover for details), in the log when they get worse, at `GET /api/checks`, and as `setup_checks` in `/tango/status`.
+The middleware continuously measures whether the image is good enough for reliable tracking, mostly **on the tags themselves**: each detected tag is rectified and every bit is read and compared with the bit pattern it should have. Results (ok / warn / bad, with advice) are shown in the *Setup checks* card, in the status sentence and as a mark on the *Setup* rail item, in the log when they get worse, at `GET /api/checks`, and as `setup_checks` in `/tango/status`.
 
 | Check | Measures | Warn / bad when |
 |---|---|---|
@@ -127,7 +127,7 @@ With `world.homography_mode: locked`, the locked homography is still compared wi
 
 Any phone can be the camera: an **Android app** ([tango-camera-mobile](https://github.com/projet-tango/tango-camera-mobile)) or, for an **iPhone** (or a phone without the app), a **web page** served by the middleware. The phone streams JPEG frames over Wi-Fi; nothing else changes (detection, homography, `rotate`/`flip`, intrinsics).
 
-1. Set the camera source to `mobile`: *Use a phone as camera* button in the *Camera & detection* tab, or `--camera mobile`.
+1. Set the camera source to `mobile`: *Use a phone as camera* button in the *Camera* panel, or `--camera mobile`.
 2. The *Phone as camera* card shows a 6-digit **pairing code**, the addresses and a **QR code**.
 3. **Android**: open the app. It finds the middleware by itself (UDP broadcast); enter the code or scan the QR code once.
    **iPhone**: scan the QR code with the Camera app, accept the self-signed certificate, tap *Start camera*.
@@ -153,7 +153,7 @@ On **Windows**, allow Python through the firewall on *private* networks for thes
 
 The protocol (WebSocket + UDP discovery) is documented at the top of `tango_mw/vision/mobile.py`. REST endpoints: `GET /api/mobile`, `POST /api/mobile/new_code`, `POST /api/mobile/disconnect`, `GET /api/mobile/qr.png?data=…`.
 
-### Quick deployment by scanning (*Deployment* tab)
+### Quick deployment by scanning (*Setup* panel)
 
 Steps 2 and 3 can also be done by scanning the scene. The assistant only writes to the **configuration being edited**: you review or correct its proposals, then click *Apply*. Manual entry is always possible.
 
@@ -171,7 +171,7 @@ The scan is also available through the REST API: `/api/setup/scan`, `/api/setup/
 
 ## ROS 2 interface
 
-The default namespace is `/tango`. The full list, with what is connected on the other side, is shown in the *ROS network* tab.
+The default namespace is `/tango`. The full list, with what is connected on the other side, is shown in the *Expert* panel (ROS network).
 
 | Topic | Type | Dir. | Content |
 |---|---|---|---|
@@ -241,11 +241,13 @@ Per-robot **calibration procedures**, started from the UI or through `POST /api/
 
 With a `wheels` output, the robot only has to apply `[left, right]` as signed duty cycles in [-1, 1] (see `alphabot2_wheels.py` in the GAMA ROS plugin): everything else — kinematics, dead zones, gain, imbalance, inverted wheel — is measured by `full` and applied by the middleware, so any differential robot can be plugged in and calibrated the same way.
 
-Calibration stops if the tag is lost, if the robot leaves the area or if the emergency stop is triggered. Amplitudes (`linear_levels`, `angular_levels`), duration and pauses are set in the procedure options.
+Calibration stops if the tag is lost, if the robot leaves the area or if the emergency stop is triggered.
+
+Every run keeps its measurements (each command tried, the speed or turn rate measured, the fitted model, the error of each run, the tag track), saved to `<data_dir>/calibrations/<robot>.json`. The *Calibration* panel and the robot inspector draw them as charts: measured dots, the fitted model in red, the dead zone, and each run's error as a line from its dot to the model, with a one-line fit quality. API: `GET /api/robots/<name>/calibration` (last or running run, with data) and `GET /api/robots/<name>/history?seconds=60` (position, speed and requested speed/heading at 10 Hz, used by the inspector's tracking charts). Amplitudes (`linear_levels`, `angular_levels`), duration and pauses are set in the procedure options.
 
 ### Writing your own controller
 
-Create a `.py` file in `controllers/`: from the UI (*Controllers* tab → *Create from template*), with `python -m tango_mw new-controller name`, or by hand.
+Create a `.py` file in `controllers/`: from the UI (*Expert* panel → *Controllers* → *Create from template*), with `python -m tango_mw new-controller name`, or by hand.
 
 ```python
 import math
@@ -277,7 +279,7 @@ class MyController(Controller):
 - **ROS network**: distribution, RMW, domain ID, discovery variables, list of nodes and topics (with the number of publishers and subscribers). For each middleware topic, the tab shows who is connected on the other side.
 - **Robot availability**: a robot is "reachable" if at least one node subscribes to its command topic. The tab also shows whether its tag is seen.
 - **GAMA**: number of publishers on `/tango/requests` and age of the last request.
-- **Camera**: the header badge shows the frame rate; hover it to see why there is no image (camera closed, no frame for 3 s, waiting for a phone…).
+- **Camera**: the status sentence shows the frame rate; the *Camera* panel says why there is no image (camera closed, no frame for 3 s, waiting for a phone…).
 - **Emergency stop**: button in the UI or topic `/tango/estop`. Robots also stop automatically if their tag is lost, if the request has expired, if the homography is missing or if they leave the area (they can then only come back in).
 - **Configuration**: everything applies live, then *Save* writes the YAML. Changing the namespace, node or domain restarts the ROS bus. The web host and port only change on restart.
 - **REST API** documented at `/api/docs`. It lets you automate the setup: config, calibration, requests, JPEG snapshot, MJPEG stream, tag PNGs.

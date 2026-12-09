@@ -215,6 +215,14 @@ def test_calibration_wheels_detects_inversion_imbalance_and_turn_deadband():
     l, r = model.to_raw(BodyCommand(angular=2.0))["wheels"]
     vl, vr = _dead(-l, turn_dead) * gain, _dead(r, turn_dead) * gain * strong
     assert (vr - vl) / base == pytest.approx(2.0, rel=0.2)
+    # the measurements behind the result are kept for the charts of the web UI
+    d = job.describe()
+    assert set(d["data"]) >= {"wheels", "heading_offset", "linear", "angular"}
+    lin = d["data"]["linear"]
+    assert len(lin["points"]) == 2 * len(job.opt["linear_levels"]) and lin["fit"]["k"] > 0
+    assert len(lin["residuals"]) == sum(p["used"] for p in lin["points"])
+    assert max(abs(x) for x in lin["residuals"]) < 0.05
+    assert len(d["data"]["wheels"]["rates"]["left"]) == 2 and len(d["track"]) > 50
 
 
 def test_wheels_model_inversion_and_turn_deadband():

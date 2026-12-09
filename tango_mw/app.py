@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import collections
+import json
 import logging
 import math
 import threading
@@ -111,6 +112,8 @@ class App:
         self.snapshot = WorldSnapshot()           # fused view of every camera: what control and GAMA use
         self.fusion: Dict[str, FusionInfo] = {}
         self.measured_heights: Dict[str, Deque[float]] = {}
+        self.history: Dict[str, Deque[tuple]] = {}  # per robot, last minute of poses at 10 Hz (charts)
+        self._history_t = 0.0
         self._fuse_lock = threading.Lock()
         self._sync_units(cfg)
         self.last_request_time = 0.0
@@ -337,8 +340,42 @@ class App:
                 self.manager.step(now, self.snapshot)
             except Exception:  # pragma: no cover
                 log.exception("control loop")
+            if now - self._history_t >= 0.1:
+                self._history_t = now
+                self._record_history(now)
             rate.period = 1.0 / self.cfg.ros.control_rate
             rate.sleep()
+
+    def _record_history(self, now: float) -> None:
+        snap = self.snapshot
+        for name, o in list(snap.robots.items()):
+            rt = self.manager.robots.get(name)
+            req = rt.request if rt is not None else None
+            dq = self.history.setdefault(name, collections.deque(maxlen=600))
+            dq.append((round(now, 2), bool(o.visible), float(o.x), float(o.y), float(o.theta), float(o.speed),
+                       None if req is None or req.stop else float(req.speed),
+                       None if req is None or req.stop else float(req.heading)))
+
+    def robot_history(self, name: str, seconds: float = 60.0) -> Dict[str, Any]:
+        """Recent poses of a robot, with the requested heading and speed, to chart tracking errors."""
+        if name not in self.history and self.cfg.robot(name) is None:
+            raise KeyError(name)
+        now = time.time()
+        rows = [r for r in self.history.get(name, ()) if now - r[0] <= seconds]
+        out = {"now": now, "t": [], "visible": [], "x": [], "y": [], "theta": [], "speed": [],
+               "request_speed": [], "request_heading": [], "heading_error": []}
+        for t, vis, x, y, th, sp, rs, rh in rows:
+            out["t"].append(round(t - now, 2))
+            out["visible"].append(vis)
+            out["x"].append(x)
+            out["y"].append(y)
+            out["theta"].append(th)
+            out["speed"].append(sp)
+            out["request_speed"].append(rs)
+            out["request_heading"].append(rh)
+            out["heading_error"].append(None if rh is None or not vis else
+                                        math.atan2(math.sin(rh - th), math.cos(rh - th)))
+        return out
 
     def handle_request(self, robot: str, fields: Dict[str, Any], source: str = "") -> bool:
         """Entry point for GAMA (and UI) requests."""
@@ -426,7 +463,32 @@ class App:
         if job.kind == "identify":
             self.assign_tag(robot, int(job.result["tag_id"]))
         else:
+            self._save_calibration_record(robot, job.describe())
             self._calibration_done(robot, dict(job.result))
+
+    def _calibration_file(self, robot: str) -> Path:
+        return self._data_dir() / "calibrations" / f"{robot}.json"
+
+    def _save_calibration_record(self, robot: str, record: Dict[str, Any]) -> None:
+        """Keep the measurements of the last calibration so the charts survive a restart."""
+        try:
+            path = self._calibration_file(robot)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(record), encoding="utf-8")
+        except Exception as exc:  # pragma: no cover
+            log.warning("Calibration measurements of %s not saved: %s", robot, exc)
+
+    def calibration_details(self, robot: str) -> Optional[Dict[str, Any]]:
+        job = self.manager.job_details(robot)  # KeyError for an unknown robot
+        if job is not None and job.get("procedure") != "identify":
+            return job
+        path = self._calibration_file(robot)
+        if path.exists():
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except Exception:  # pragma: no cover
+                return None
+        return None
 
     def assign_tag(self, robot: str, tag_id: int) -> None:
         """Give `tag_id` to `robot`; a robot that already had it gets the old tag (swap)."""

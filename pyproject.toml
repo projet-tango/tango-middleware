@@ -34,7 +34,7 @@ tango-mw = "tango_mw.__main__:main"
 include = ["tango_mw*"]
 
 [tool.setuptools.package-data]
-tango_mw = ["web/static/*"]
+tango_mw = ["web/static/*", "web/static/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

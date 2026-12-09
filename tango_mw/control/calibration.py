@@ -80,6 +80,11 @@ class CalibrationJob:
         self.phase = "start"
         self.log: List[str] = []
         self.result: Dict[str, Any] = {}
+        # raw measurements per phase, for the charts of the web UI (points, fits, residuals)
+        self.data: Dict[str, Any] = {}
+        self.track: List[Tuple[float, float]] = []  # tag positions during the run (m), downsampled
+        self._track_t = -1.0
+        self.started_at = _dt.datetime.now().isoformat(timespec="seconds")
         self.error: Optional[str] = None
         self.now = 0.0
         self.obs: Optional[RobotObservation] = None
@@ -94,6 +99,9 @@ class CalibrationJob:
         self.now, self.obs = now, obs
         if obs.visible:
             self._last_seen = now
+            if now - self._track_t >= 0.1 and len(self.track) < 3000:
+                self._track_t = now
+                self.track.append((round(float(obs.tag_x), 4), round(float(obs.tag_y), 4)))
         elif self._last_seen is None:
             self._last_seen = now
         if now - self._last_seen > self.opt["lost_timeout"]:
@@ -131,6 +139,9 @@ class CalibrationJob:
             "result": self.result,
             "error": self.error,
             "log": self.log[-20:],
+            "started_at": self.started_at,
+            "data": self.data,
+            "track": self.track,
         }
 
     def _say(self, msg: str) -> None:
@@ -202,6 +213,7 @@ class CalibrationJob:
                 self._say(f"{side} wheel {sign * u:+.3g} -> ω={w:+.3f} rad/s")
                 measured.append(w * sign)
             w = float(np.mean(measured))
+            self.data.setdefault("wheels", {"raw": u, "rates": {}})["rates"][side] = [float(m) for m in measured]
             if abs(w) < 0.05:
                 raise CalibrationError(f"the {side} wheel does not turn the robot (command ±{u:.3g}), increase wheel_raw")
             if measured[0] * measured[1] < 0:
@@ -235,6 +247,7 @@ class CalibrationJob:
             motion = math.atan2(dy, dx) if sign > 0 else math.atan2(-dy, -dx)
             estimates.append(wrap_angle(motion - _circular_mean([s[3] for s in rec])))
         off = _circular_mean(estimates)
+        self.data["heading_offset"] = {"estimates_deg": [math.degrees(e) for e in estimates], "value_deg": math.degrees(off)}
         self.cal.heading_offset = off
         self.result["heading_offset"] = off
         self._say(f"heading_offset = {math.degrees(off):.1f}°")
@@ -252,6 +265,8 @@ class CalibrationJob:
                 head = self._robot_heading(_circular_mean([s[3] for s in rec]))
                 v = vx * math.cos(head) + vy * math.sin(head)  # signed forward speed
                 self._say(f"u={sign * u:+.3g} -> v={v:+.3f} m/s, ω={w:+.3f} rad/s")
+                self.data.setdefault("linear", {"points": []})["points"].append(
+                    {"u": sign * u, "v": v, "omega": w, "used": abs(v) > 0.01})
                 if abs(v) > 0.01:
                     us.append(abs(u))
                     speeds.append(abs(v))
@@ -265,6 +280,9 @@ class CalibrationJob:
             raise CalibrationError("invalid fit (zero or negative gain)")
         dead = max(0.0, -b / k)
         drift = float(np.median(drifts))
+        self.data["linear"].update(fit={"k": float(k), "b": float(b), "deadband": dead},
+                                   residuals=[float(sp - (k * uu + b)) for uu, sp in zip(us, speeds)],
+                                   drifts=[float(d) for d in drifts])
         if self.output_type == "wheels":
             self.result.update(wheel_gain=1.0 / k, wheel_deadband=dead)
             self.cal.wheel_gain, self.cal.wheel_deadband = 1.0 / k, dead
@@ -286,6 +304,8 @@ class CalibrationJob:
                 rec = self._trim(rec)
                 _, _, w = self._velocity(rec)
                 self._say(f"u={sign * u:+.3g} -> ω={w:+.3f} rad/s")
+                self.data.setdefault("angular", {"points": []})["points"].append(
+                    {"u": sign * u, "omega": w, "used": abs(w) > 0.05})
                 if abs(w) > 0.05:
                     us.append(abs(u))
                     rates.append(abs(w))
@@ -297,6 +317,8 @@ class CalibrationJob:
         if k <= 1e-6:
             raise CalibrationError("invalid fit (zero or negative gain)")
         dead = max(0.0, -b / k)
+        self.data["angular"].update(fit={"k": float(k), "b": float(b), "deadband": dead},
+                                    residuals=[float(r - (k * uu + b)) for uu, r in zip(us, rates)])
         if self.output_type == "wheels":
             k_lin = getattr(self, "_k_lin", 1.0 / max(self.cal.wheel_gain, 1e-9))
             base = 2.0 * k_lin / k

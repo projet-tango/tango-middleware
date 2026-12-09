@@ -38,6 +38,13 @@ class RobotRuntime:
         self.goal: Optional[Goal] = None  # go-to-position, has priority over GAMA speed requests
 
 
+def _light(job: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Job description without the bulky measurements, for the status polled twice a second."""
+    if job is None:
+        return None
+    return {k: v for k, v in job.items() if k not in ("data", "track")}
+
+
 class ControlManager:
     def __init__(self, cfg: AppConfig, registry: ControllerRegistry,
                  emit: Callable[[RobotConfig, Dict[str, Any]], None],
@@ -328,10 +335,18 @@ class ControlManager:
                     "request": None if req is None else {"speed": req.speed, "heading": req.heading,
                                                          "stamp": req.stamp, "stop": req.stop, "source": rt.request_source},
                     "command": rt.last_raw,
-                    "calibration_job": rt.job.describe() if rt.job else rt.last_job,
+                    "calibration_job": _light(rt.job.describe() if rt.job else rt.last_job),
                     "goal": rt.goal.describe() if rt.goal else None,
                 }
             return {"estop": self.estop, "robots": out, "place_queue": list(self.place_queue)}
+
+    def job_details(self, name: str) -> Optional[Dict[str, Any]]:
+        """Full description of the running or last job, measurements included (for the charts)."""
+        with self._lock:
+            rt = self.robots.get(name)
+            if rt is None:
+                raise KeyError(name)
+            return rt.job.describe() if rt.job else rt.last_job
 
     def robot_names(self) -> List[str]:
         return list(self.robots)
