@@ -28,9 +28,14 @@ Each robot runs its usual ROS 2 driver, **namespaced** with its name, so that it
 `geometry_msgs/Twist` on `/robotN/cmd_vel`. For example:
 
 - **TurtleBot3**: `ros2 launch turtlebot3_bringup robot.launch.py namespace:=robot1` (one per robot);
-- **AlphaBot2** or another small robot without a ROS driver: the ROS plugin for GAMA ships a small
-  bridge (`models/Recipes/ROS2/includes/alphabot2/alphabot2_bridge.py` in
-  [gama.plugin.ros](https://github.com/projet-tango/gama.plugin.ros)) that you can adapt;
+- **AlphaBot2** or another small robot without a ROS driver: the ROS plugin for GAMA ships
+  `models/Recipes/ROS2/includes/alphabot2/alphabot2_wheels.py` in
+  [gama.plugin.ros](https://github.com/projet-tango/gama.plugin.ros). It only applies
+  `[left, right]` duty cycles received on `/robotN/wheels`; set the robot's output to `wheels`, topic
+  `/{name}/wheels`, and the **full** calibration measures everything else. Adapt its few GPIO lines for
+  another robot (`alphabot2_bridge.py`, next to it, is the older `cmd_vel` bridge calibrated by hand).
+  To run the controller in GAMA instead, with the middleware only giving the pose, see the plugin's model
+  `11 AlphaBot2 - controller in GAMA` (untick the robot's *enabled* box once calibrated);
 - any robot whose topic or message differs: change the robot's **output** in the middleware (topic
   template, `twist`, `wheels` = `Float64MultiArray [left, right]`, or `json`).
 

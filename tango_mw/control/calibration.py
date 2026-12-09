@@ -3,12 +3,15 @@
 Each procedure sends raw open-loop commands to one robot, records its tag
 trajectory, and fits the parameters of the robot model:
 
+* ``wheels``         : 'wheels' outputs only: each wheel alone, to find a wheel wired backwards
+                       (invert_left / invert_right) and the left/right imbalance (right_wheel_scale).
 * ``heading_offset`` : angle between the tag "up" direction and the direction of travel.
 * ``linear``         : raw-command -> speed gain + deadband (forward/backward runs),
                        plus straight-line angular drift.
 * ``angular``        : raw-command -> rotation-rate gain + deadband (spins both ways).
-                       For differential 'wheels' outputs this yields the effective wheel base.
-* ``full``           : all of the above, in that order.
+                       For differential 'wheels' outputs this yields the effective wheel base and the
+                       dead zone of turning in place (wheel_turn_deadband).
+* ``full``           : all of the above, in that order ('wheels' first, for a 'wheels' output).
 
 Runs alternate directions so the robot ends roughly where it started.
 """
@@ -26,14 +29,16 @@ from ..vision.tracker import RobotObservation
 from .robot_model import raw_primitive, raw_stop
 
 PROCEDURES = {
+    "wheels": "'wheels' output: direction of each wheel + left/right imbalance",
     "heading_offset": "Angular offset of the tag (forward/backward)",
     "linear": "Gain + dead zone in linear speed, straight-line drift",
     "angular": "Gain + dead zone in rotation (or wheel base for 'wheels')",
-    "full": "All three, in order",
+    "full": "All of the above, in order",
 }
 
 DEFAULT_OPTIONS: Dict[str, Any] = {
     "forward_raw": 0.2,
+    "wheel_raw": 0.3,
     "linear_levels": [0.1, 0.2, 0.3],
     "angular_levels": [0.5, 1.0, 2.0],
     "duration": 1.5,
@@ -167,11 +172,53 @@ class CalibrationJob:
 
     # ------------------------------------------------------------------ procedures
     def _run(self) -> Generator:
-        steps = ["heading_offset", "linear", "angular"] if self.procedure == "full" else [self.procedure]
+        if self.procedure == "full":
+            steps = (["wheels"] if self.output_type == "wheels" else []) + ["heading_offset", "linear", "angular"]
+        else:
+            steps = [self.procedure]
         yield from self._pause()
         for s in steps:
             yield from getattr(self, "_proc_" + s)()
         yield raw_stop(self.output_type)
+
+    def _proc_wheels(self) -> Generator:
+        """Each wheel alone pivots the robot around the other one: a left wheel going forward turns it clockwise
+        (omega < 0), a right one counter-clockwise. The sign tells a wheel wired backwards, and the ratio of the
+        two rates the imbalance, whatever the gain, the dead zone (same raw command) and the wheel base."""
+        self.phase = "wheels"
+        if self.output_type != "wheels":
+            raise CalibrationError("the 'wheels' procedure needs a 'wheels' output")
+        u = float(self.opt["wheel_raw"])
+        rates: Dict[str, float] = {}
+        for side, expected in (("left", -1.0), ("right", 1.0)):
+            measured = []
+            for sign in (1.0, -1.0):  # back again, to end where it started
+                rec: List[Sample] = []
+                cmd = raw_primitive(self.output_type, side, sign * u)  # nothing applied yet: the bare wheel
+                yield from self._hold(cmd, self.opt["duration"], rec)
+                yield from self._pause()
+                rec = self._trim(rec)
+                _, _, w = self._velocity(rec)
+                self._say(f"{side} wheel {sign * u:+.3g} -> ω={w:+.3f} rad/s")
+                measured.append(w * sign)
+            w = float(np.mean(measured))
+            if abs(w) < 0.05:
+                raise CalibrationError(f"the {side} wheel does not turn the robot (command ±{u:.3g}), increase wheel_raw")
+            if measured[0] * measured[1] < 0:
+                raise CalibrationError(f"the {side} wheel gives inconsistent rotations, check its wiring")
+            inverted = w * expected < 0
+            self.result["invert_" + side] = inverted
+            setattr(self.cal, "invert_" + side, inverted)
+            rates[side] = abs(w)
+            if inverted:
+                self._say(f"{side} wheel inverted")
+        # right_wheel_scale multiplies the right command: a right wheel twice as strong gets half of it
+        scale = rates["left"] / rates["right"]
+        if not 0.33 < scale < 3.0:
+            raise CalibrationError(f"the two wheels differ too much (ratio {scale:.2f}): check the motors and the battery")
+        self.result["right_wheel_scale"] = scale
+        self.cal.right_wheel_scale = scale
+        self._say(f"right_wheel_scale = {scale:.3f}")
 
     def _proc_heading_offset(self) -> Generator:
         self.phase = "heading_offset"
@@ -179,7 +226,7 @@ class CalibrationJob:
         estimates = []
         for sign in (1.0, -1.0):
             rec: List[Sample] = []
-            yield from self._hold(raw_primitive(self.output_type, "forward", sign * u), self.opt["duration"], rec)
+            yield from self._hold(raw_primitive(self.output_type, "forward", sign * u, self.cal), self.opt["duration"], rec)
             yield from self._pause()
             rec = self._trim(rec)
             dx, dy = rec[-1][1] - rec[0][1], rec[-1][2] - rec[0][2]
@@ -198,7 +245,7 @@ class CalibrationJob:
         for u in self.opt["linear_levels"]:
             for sign in (1.0, -1.0):
                 rec: List[Sample] = []
-                yield from self._hold(raw_primitive(self.output_type, "forward", sign * u), self.opt["duration"], rec)
+                yield from self._hold(raw_primitive(self.output_type, "forward", sign * u, self.cal), self.opt["duration"], rec)
                 yield from self._pause()
                 rec = self._trim(rec)
                 vx, vy, w = self._velocity(rec)
@@ -234,7 +281,7 @@ class CalibrationJob:
         for u in self.opt["angular_levels"]:
             for sign in (1.0, -1.0):
                 rec: List[Sample] = []
-                yield from self._hold(raw_primitive(self.output_type, "turn", sign * u), self.opt["duration"], rec)
+                yield from self._hold(raw_primitive(self.output_type, "turn", sign * u, self.cal), self.opt["duration"], rec)
                 yield from self._pause()
                 rec = self._trim(rec)
                 _, _, w = self._velocity(rec)
@@ -253,8 +300,8 @@ class CalibrationJob:
         if self.output_type == "wheels":
             k_lin = getattr(self, "_k_lin", 1.0 / max(self.cal.wheel_gain, 1e-9))
             base = 2.0 * k_lin / k
-            self.result["wheel_base"] = base
-            self.cal.wheel_base = base
+            self.result.update(wheel_base=base, wheel_turn_deadband=dead)
+            self.cal.wheel_base, self.cal.wheel_turn_deadband = base, dead
         else:
             self.result.update(angular_gain=1.0 / k, angular_deadband=dead)
             self.cal.angular_gain, self.cal.angular_deadband = 1.0 / k, dead

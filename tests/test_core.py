@@ -11,7 +11,7 @@ from tango_mw.control.base import BodyCommand, Request, RobotState
 from tango_mw.control.builtin import HeadingPID, Holonomic
 from tango_mw.control.calibration import CalibrationJob, apply_result
 from tango_mw.control.registry import ControllerRegistry
-from tango_mw.control.robot_model import RobotModel
+from tango_mw.control.robot_model import RobotModel, raw_primitive
 from tango_mw.frames import LogicalFrame, wrap_angle
 from tango_mw.vision.detector import TagDetector
 from tango_mw.vision.synthetic import SimRobot, SyntheticSource, _dead
@@ -175,6 +175,56 @@ def test_calibration_wheels_estimates_wheel_base():
     res = _run_calibration(sim, "wheels")
     assert res["wheel_gain"] == pytest.approx(1 / 0.8, rel=0.05)
     assert res["wheel_base"] == pytest.approx(0.15, rel=0.1)
+
+
+def test_calibration_wheels_detects_inversion_imbalance_and_turn_deadband():
+    """A bare differential robot: left wheel wired backwards, right wheel 25 % stronger, and wheels that need
+    more command to turn in place (more friction, the caster) than to drive straight."""
+    gain, dead, turn_dead, base, strong, mount = 0.8, 0.05, 0.12, 0.09, 1.25, 0.4
+    st = {"x": 0.0, "y": 0.0, "th": 0.2}
+    robot = RobotConfig(name="r", tag_id=1)
+    robot.output.type = "wheels"
+    job = CalibrationJob(robot, "full")
+    t, dt = 0.0, 0.02
+    while job.status == "running" and t < 300:
+        obs = RobotObservation("r", 1, visible=True, tag_x=st["x"], tag_y=st["y"],
+                               tag_theta=wrap_angle(st["th"] + mount), last_seen=t, ever_seen=True)
+        l, r = job.step(t, obs).get("wheels", [0, 0])
+        l = -l  # wired backwards
+        d = turn_dead if l * r < 0 else dead
+        vl, vr = _dead(l, d) * gain, _dead(r, d) * gain * strong
+        v, w = (vl + vr) / 2, (vr - vl) / base
+        st["th"] = wrap_angle(st["th"] + w * dt)
+        st["x"] += v * math.cos(st["th"]) * dt
+        st["y"] += v * math.sin(st["th"]) * dt
+        t += dt
+    assert job.status == "done", job.describe()
+    res = job.result
+    assert res["invert_left"] is True and res["invert_right"] is False
+    assert res["right_wheel_scale"] == pytest.approx(1 / strong, rel=0.05)
+    assert res["heading_offset"] == pytest.approx(-mount, abs=0.03)
+    assert res["wheel_base"] == pytest.approx(base, rel=0.15)
+    assert res["wheel_turn_deadband"] == pytest.approx(turn_dead, abs=0.03)
+    # the calibrated model drives the bare robot straight, and spins it in place
+    cal = apply_result(CalibrationData(max_raw=1.0), res)
+    model = RobotModel(cal, "wheels")
+    l, r = model.to_raw(BodyCommand(linear=0.1))["wheels"]
+    assert l < 0 < r  # the left command is negated for the inverted wheel
+    vl, vr = _dead(-l, dead) * gain, _dead(r, dead) * gain * strong
+    assert vl == pytest.approx(vr, rel=0.1) and (vl + vr) / 2 == pytest.approx(0.1, rel=0.15)
+    l, r = model.to_raw(BodyCommand(angular=2.0))["wheels"]
+    vl, vr = _dead(-l, turn_dead) * gain, _dead(r, turn_dead) * gain * strong
+    assert (vr - vl) / base == pytest.approx(2.0, rel=0.2)
+
+
+def test_wheels_model_inversion_and_turn_deadband():
+    cal = CalibrationData(wheel_gain=1.0, wheel_base=0.2, wheel_deadband=0.1, wheel_turn_deadband=0.3,
+                          invert_right=True, max_raw=10)
+    m = RobotModel(cal, "wheels")
+    assert m.to_raw(BodyCommand(linear=0.5))["wheels"] == pytest.approx([0.6, -0.6])  # straight: wheel_deadband
+    assert m.to_raw(BodyCommand(angular=1.0))["wheels"] == pytest.approx([-0.4, -0.4])  # spin: turn deadband
+    assert raw_primitive("wheels", "forward", 0.2, cal)["wheels"] == pytest.approx([0.2, -0.2])
+    assert raw_primitive("wheels", "left", 0.2)["wheels"] == [0.2, 0.0]
 
 
 # ---------------------------------------------------------------- bus / config

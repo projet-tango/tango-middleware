@@ -176,6 +176,7 @@ class IdentifyJob:
         from .control.robot_model import raw_primitive, raw_stop
 
         self._prim, self._stop = raw_primitive, raw_stop
+        self._cal = robot.calibration
         self.robot = robot.name
         self.output_type = robot.output.type
         o = {"motion": "turn", "raw": None, "duration": 1.2, "pause": 0.4,
@@ -216,7 +217,7 @@ class IdentifyJob:
             return self._stop(self.output_type)
         if t < p + d:
             self.phase = "motion"
-            return self._prim(self.output_type, kind, u)
+            return self._prim(self.output_type, kind, u, self._cal)
         if t < 2 * p + d:
             self.phase = "measure"
             if t > p + d + p / 2:
@@ -226,7 +227,7 @@ class IdentifyJob:
             if self.phase != "return":
                 self._decide()
             self.phase = "return"
-            return self._prim(self.output_type, kind, -u)
+            return self._prim(self.output_type, kind, -u, self._cal)
         if self.status == "running" and self.phase == "return":
             self.status = "done" if "tag_id" in self.result else "failed"
             self.phase = "done"

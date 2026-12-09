@@ -21,6 +21,8 @@ a tag stuck slightly askew. The calibration **measures** each robot with the cam
 | `linear_gain`, `linear_deadband` | raw command per m/s, and the smallest command that makes it move |
 | `drift_per_meter` | how much it curves when asked to drive straight (compensated afterwards) |
 | `angular_gain`, `angular_deadband` | same for rotation (or the effective wheel base for a `wheels` output) |
+| `invert_left`, `invert_right`, `right_wheel_scale` | `wheels` output: a wheel wired backwards, and how much stronger one wheel is than the other |
+| `wheel_turn_deadband` | `wheels` output: the smallest command that turns the robot in place (more than to drive straight) |
 
 ## How
 

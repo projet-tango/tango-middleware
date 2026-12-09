@@ -233,10 +233,13 @@ Provided controllers, each with parameters editable in the UI:
 
 Per-robot **calibration procedures**, started from the UI or through `POST /api/robots/<name>/calibrate`. The robot goes back and forth in open loop, filmed by the camera:
 
+- `wheels` (`wheels` output only): each wheel alone, to find a wheel wired backwards (`invert_left` / `invert_right`) and the left/right imbalance (`right_wheel_scale`).
 - `heading_offset`: angle between the tag and the actual direction of travel.
 - `linear`: gain and dead zone of the linear command, plus straight-line drift (compensated afterwards).
-- `angular`: gain and dead zone in rotation. For a `wheels` output, gives the effective wheel base.
-- `full`: the three in sequence. Results are applied and saved to the YAML.
+- `angular`: gain and dead zone in rotation. For a `wheels` output, gives the effective wheel base and the dead zone of turning in place (`wheel_turn_deadband`, usually higher than the straight-line one).
+- `full`: all of them in sequence (`wheels` first for a `wheels` output). Results are applied and saved to the YAML.
+
+With a `wheels` output, the robot only has to apply `[left, right]` as signed duty cycles in [-1, 1] (see `alphabot2_wheels.py` in the GAMA ROS plugin): everything else — kinematics, dead zones, gain, imbalance, inverted wheel — is measured by `full` and applied by the middleware, so any differential robot can be plugged in and calibrated the same way.
 
 Calibration stops if the tag is lost, if the robot leaves the area or if the emergency stop is triggered. Amplitudes (`linear_levels`, `angular_levels`), duration and pauses are set in the procedure options.
 

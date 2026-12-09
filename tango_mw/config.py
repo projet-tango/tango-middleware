@@ -181,6 +181,10 @@ class CalibrationData(_Model):
     wheel_deadband: float = 0.0
     wheel_base: float = Field(0.1, description="Effective wheel base (m)")
     right_wheel_scale: float = Field(1.0, description="Factor applied to the right wheel (imbalance)")
+    wheel_turn_deadband: Optional[float] = Field(
+        None, description="Minimal raw wheel command to turn in place (empty = wheel_deadband)")
+    invert_left: bool = Field(False, description="Left wheel turns backwards for a positive raw command")
+    invert_right: bool = Field(False, description="Right wheel turns backwards for a positive raw command")
     # common
     drift_per_meter: float = Field(0.0, description="Angular drift (rad/m) in a straight line, compensated")
     max_linear: float = Field(0.5, description="Max physical linear speed (m/s)")
