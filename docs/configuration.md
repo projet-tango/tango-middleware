@@ -10,34 +10,40 @@ nav_order: 4
 {:toc}
 
 With the [example configuration](examples/config-3-robots.yaml) most of this is already done: this page
-explains what each part means, and how to do it from scratch with the interface. The interface applies
-every change live; **Apply & save** writes `config/config.yaml`.
+explains what each part means, and how to do it from scratch with the interface. Every form is a draft
+until you **Apply** it (live) or **Apply and save** it (written to `config/config.yaml`).
 
 ## The field and the GAMA world
 
-**Field & tags** tab:
+Everything about the field is in the **Setup** panel, below the checklist.
+
+**Without typing anything** (recommended): **Setup** → *Field corners*: leave *Width* and *Height* empty
+and click **Propose the corners**. The 4 tags closest to the image corners become the corners of the
+field and of the GAMA world, and the size between their centres is estimated from the printed tag size
+(the *Boundary* size of *Print tags*, 100 mm here: it must match the print). Check the proposal, click
+**Use (draft)**, then **Apply and save**. Type a width and height only if you measured them.
+
+![Field corners proposed from the tags seen](images/scan.png)
+
+The column on the right then shows *Field: located* with the error in millimetres, and *Boundary tags:
+4 of 4 seen*. The sentence at the top says *field located from 4 tags*.
+
+Under **Setup** → *Field and GAMA world*, two folds hold the details:
 
 - **Boundary tags**: one line per corner tag, with the position of its **centre** in metres (see the
   [table](hardware.md#the-field)). `homography mode` = `continuous` follows the tags on every frame;
   `locked` computes the camera ↔ floor mapping once and freezes it (more stable, and recomputed
-  automatically if the camera gets bumped).
-- **GAMA world**: `width` = `height` = 100, `origin` = `top_left`, `heading unit` = `deg`. The square of
-  tags becomes the whole GAMA world.
+  automatically if the camera gets bumped). **Locate the field again** recomputes it on demand.
+- **GAMA world size and axes**: `width` = `height` = 100, `origin` = `top_left`, `heading unit` = `deg`.
+  The square of tags becomes the whole GAMA world, and the scene is drawn in these units.
 
-**Without typing anything** (recommended): **Scan & assign** → *2. World frame*: leave *Width* and *Height*
-empty, click **Propose the corners**. The 4 tags closest to the image corners become the corners of the
-world, and the size between their centres is estimated from the printed tag size (the *Boundary tags* size
-of *Field & tags*, 100 mm here: it must match the print). Check the proposal, **Use (draft)**, then
-**Apply**. Type a width and height only if you measured them.
-
-![Scan & assign](images/scan.png)
-
-The dashboard then shows *Homography: continuous*, the 4 boundary tags and a reprojection error of a
-few millimetres.
+*Extra landmarks* (a fold under *Field corners*) adds more floor tags, measured by the camera itself:
+useful for a big field, or for a second camera that does not see all four corners.
 
 ## The camera
 
-**Camera** tab → *Phone as camera* card (see [Software setup](software.md#the-phone-tango-camera)):
+**Camera** panel. While it is open, the scene shows the video large, with the detected tags drawn on it.
+With the phone (see [Software setup](software.md#the-phone-tango-camera)):
 
 | Quick setting | For this scenario |
 |---|---|
@@ -49,52 +55,86 @@ few millimetres.
 
 Check the live view: the 4 boundary tags must be visible with some margin, the field roughly centred.
 
+### Framing: zoom and crop
+
+The **Framing** section makes the field fill the image, so that every tag gets more pixels:
+
+- **Zoom** (phone only): the phone's own zoom, 1× to 4×. Zoom until the field, with a margin, fills
+  most of the image. Changing the zoom removes the crop.
+- **Crop to the field** keeps only the field and a small margin around it: tags outside are ignored,
+  and detection is faster. **Use the whole image** removes the crop. Crop again after moving the camera.
+
+Positions do not change with a crop: the middleware works in the coordinates of the whole image.
+
 ## The setup checks
 
-The **Setup checks** card (dashboard and Camera tab) tells whether the image is good enough for
-reliable tracking, measured **on the tags themselves**:
+The **Image quality** section of the Camera panel tells whether the image is good enough for reliable
+tracking, measured **on the tags themselves**. Its summary is the *Image quality* step of the checklist.
 
-![Setup checks](images/setup-checks.png)
+![The image quality checks](images/setup-checks.png)
 
 | If this is red | Do this |
 |---|---|
 | Tag contrast | more light, matte paper, darker print |
 | Glare on tags | move or diffuse the light, matte paper |
-| Tag size in the image | higher resolution, lower camera, bigger tags |
+| Tag size in the image | higher resolution, zoom, lower camera, bigger tags |
 | Sharpness | fixed focus, less motion blur |
 | Light level (phone) | more light, lower FPS, higher max exposure |
 | Motion blur at full speed | more light and a shorter max exposure, or slower robots (`max_linear`) |
 | Light flicker | max exposure 10 or 20 ms (50 Hz grid) |
 | Boundary tags detected | a tag is hidden, too small, or reflects |
+| Tag height correction | a robot's tag height is not set (see below) |
 
-A **setup** badge in the header summarises them; hover it for the failing checks.
+A red check also puts a mark on the **Camera** button of the rail, whatever panel is open.
 
 ## The robots
 
-**Robots** tab: one card per robot. With the example configuration, robot1/2/3 already exist with tags
+**Robots** panel: one form per robot. With the example configuration, robot1/2/3 already exist with tags
 10/11/12 and their output `/{name}/cmd_vel` (Twist).
 
-![A robot card](images/oblique-robot-card.png)
+![The Robots panel](images/robots-panel.png)
 
-- **Identity & output**: name (= ROS namespace), tag id, enabled, output type and topic.
-- **Tag height**: height of the robot's tag above the floor, in cm. Needed to correct the parallax (see
-  [Camera at head height](hardware.md#camera-at-head-height)); a few cm off is fine.
+- **name** (= ROS namespace), **tag id**, **enabled** (a disabled robot is tracked but never driven),
+  and its **output**: type and topic.
+- **Tag height (cm)**: height of the robot's tag above the floor. Needed to correct the parallax (see
+  [Camera at head height](hardware.md#camera-at-head-height)); a few mm off is fine.
+- **Home position**: where the robot starts a GAMA run, in GAMA units. **Use current position** takes
+  where the robot is now.
 - **Controller**: how GAMA's *speed + heading* requests become commands; `heading_pid` suits
   differential robots.
-- **Calibration**: see the [next page](calibration.md).
-- **Home position**: where the robot starts a GAMA run (GAMA units).
-- **Manual driving** and **Go to position**: to test the robot by hand.
+- **Calibration values**: what the [calibration](calibration.md) measured, editable by hand.
+
+Click a robot on the scene for its everyday actions: its state and position, **Go to a point**, **Send
+home**, **Set home here**, **Stop this robot**, **Drive by hand**, and its calibration charts.
+
+![A robot selected on the scene](images/robot-inspector.png)
+
+### Safety stops
+
+At the bottom of the Robots panel, three settings for every robot:
+
+- **Stop when GAMA is silent for** (1 s): GAMA must resend its requests at least this often, otherwise
+  the robot stops. Pausing GAMA thus stops the robots.
+- **Stop when the tag is lost for** (0.5 s): the camera has not seen the robot's tag for this long.
+- **Keep robots apart by** (0.15 m, centre to centre): a robot driven by GAMA never drives towards
+  another robot closer than this. It can still turn or back away. 0 turns it off.
 
 ### Which tag is on which robot?
 
-If you are not sure, **Scan & assign** → *3. Robots* → **Identify all unassigned robots** (or **Identify**
-per robot): the middleware turns each robot in place for a second through its ROS topic and keeps the tag
-that rotated. Robots can also be created from the unknown tags seen by the camera, or discovered on ROS
-(topics matching `/{name}/cmd_vel`).
+If you are not sure, **Setup** → *Robots and their tags* → **Identify all unassigned robots** (or
+**Identify** per robot): the middleware turns each robot in place for a second through its ROS topic and
+keeps the tag that rotated. **One robot per unknown tag** creates robots from the tags the camera sees,
+and **Find robots on ROS** from the topics matching `/{name}/cmd_vel`.
+
+![Robots and their tags](images/assign.png)
 
 ### Are the robots listening?
 
-**ROS network** tab: each robot must show a subscriber on its command topic (*reachable*). If not, the
-robot's driver is not running, has another namespace, or another `ROS_DOMAIN_ID`.
+The *Robots listening on ROS* step of the checklist counts the robots with a subscriber on their command
+topic, and a selected robot shows *Listening: yes, on ROS*. If not, the robot's driver is not running,
+has another namespace, or another `ROS_DOMAIN_ID`. **Expert** → *ROS network* lists the topics and nodes
+the middleware sees.
+
+![The Expert panel](images/expert.png)
 
 Next: [Calibration](calibration.md).

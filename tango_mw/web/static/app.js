@@ -524,7 +524,7 @@ $("#robotsfromtags").addEventListener("click", () => {
   const unk = lastScan.tags.filter(t => t.role === "unknown" && !draft.robots.some(r => r.tag_id === t.id) && !draft.world.tags.some(w => w.id === t.id));
   unk.forEach(t => draft.robots.push(newRobot("robot_" + t.id, t.id)));
   if (unk.length) { markDirty(); renderForms(); renderScan(); }
-  toast(unk.length ? `${unk.length} robot(s) added to the draft (check their topics in the Robots tab).` : "No unknown tag.");
+  toast(unk.length ? `${unk.length} robot(s) added to the draft (check their topics in the Robots panel).` : "No unknown tag.");
 });
 $("#discover").addEventListener("click", async () => {
   const out = $("#discoverout"); out.textContent = "searching…";
@@ -638,16 +638,17 @@ function renderCameraTable() {
   if (key === camKey) return;
   camKey = key;
   t.innerHTML = "";
-  t.append(h("tr", {}, ["Camera", "Source", "State", "Boundary tags", "Position (estimated)", "Robots seen", ""].map(x => h("th", {}, x))));
+  // one block per camera, label and value: fits the panel width without scrolling sideways
   for (const c of status.cameras) {
     const extra = c.name !== serverCfg.camera.name;
-    t.append(h("tr", {},
-      h("td", {}, h("b", {}, c.name)), h("td", {}, c.source),
-      h("td", { class: c.error ? "bad" : "ok" }, c.error || `${fmt(c.fps, 0)} fps`),
-      h("td", { class: c.homography_valid ? "ok" : "bad" }, c.homography_valid ? `${c.world_tags_visible.join(", ")} (error ${fmt(c.reprojection_error * 1000, 1)} mm)` : "fewer than 4 visible"),
-      h("td", {}, c.camera ? `(${fmt(c.camera.x, 2)}, ${fmt(c.camera.y, 2)}) m, ${fmt(c.camera.height, 2)} m high, ${fmt(c.camera.tilt_deg, 0)}°` : "–"),
-      h("td", {}, c.robots_visible.join(", ") || "none"),
-      h("td", {}, h("button", { class: "ghost", onclick: () => { previewCamera = extra ? c.name : ""; renderCameraSelectors(); updateVideo(); } }, "Show"))));
+    const kv = (k, v, cls) => h("tr", {}, h("td", {}, k), h("td", { class: cls || "" }, v));
+    t.append(h("tbody", {},
+      h("tr", { class: "camhead" }, h("th", {}, h("b", {}, c.name), ` · ${c.source}`),
+        h("th", {}, h("button", { class: "ghost small", onclick: () => { previewCamera = extra ? c.name : ""; renderCameraSelectors(); updateVideo(); } }, "Show"))),
+      kv("State", c.error || `${fmt(c.fps, 0)} fps`, c.error ? "bad" : "ok"),
+      kv("Boundary tags", c.homography_valid ? `${c.world_tags_visible.join(", ")} (error ${fmt(c.reprojection_error * 1000, 1)} mm)` : "fewer than 4 visible", c.homography_valid ? "ok" : "bad"),
+      kv("Position (estimated)", c.camera ? `(${fmt(c.camera.x, 2)}, ${fmt(c.camera.y, 2)}) m, ${fmt(c.camera.height, 2)} m high, tilted ${fmt(c.camera.tilt_deg, 0)}°` : "–"),
+      kv("Robots seen", c.robots_visible.join(", ") || "none")));
   }
 }
 function renderExtraCameras() {
@@ -808,7 +809,7 @@ function renderFraming() {
     }) }, "Crop to the field"),
     crop ? h("button", { class: "ghost", onclick: () => run(async () => {
       await setCrop(name, { mode: "none" });
-    }) }, "Use the whole image") : null);
+    }) }, "Use the whole image") : "");
   box.append(row);
   box.append(h("p", { class: "note" }, isPhone
     ? "Zoom first, so the field fills most of the image, then crop. Changing the zoom removes the crop; crop again after moving the camera."
@@ -945,7 +946,7 @@ function renderMobile() {
   box.append(h("div", { class: "row" },
     h("button", { class: "ghost", onclick: async () => { if (confirm("Phones already paired will have to pair again. Continue?")) { await api("POST", "/api/mobile/new_code"); await loadConfig(true); } } }, "New code"),
     c ? h("button", { class: "ghost", onclick: () => api("POST", "/api/mobile/disconnect") }, "Disconnect the phone") : null));
-  box.append(h("p", { class: "muted small" }, "The quick settings above are applied to the phone at once; the rest is under Camera → Advanced settings → mobile. ",
+  box.append(h("p", { class: "muted small" }, "The quick settings above are applied to the phone at once; the rest is under Main camera settings → Advanced settings → mobile, below. ",
     "Windows: allow Python through the firewall (private network) for ports ", `${m.port}${m.https_port ? " and " + m.https_port : ""} (TCP + UDP).`));
 }
 $("#apply").addEventListener("click", () => applyDraft(false));
@@ -1324,6 +1325,14 @@ function renderInspector() {
   row("Heading", o.ever_seen ? fmtH(o.logical.heading) : "–");
   row("Speed", o.ever_seen ? `${(o.logical.speed || 0).toFixed(1)} u/s` : "–");
   row("Tag", rc && rc.tag_id >= 0 ? String(rc.tag_id) : "not assigned", rc && rc.tag_id >= 0 ? "" : "warn");
+  // with several cameras: which ones see it, and the tag height triangulation measured
+  const fu = (status.cameras || []).length > 1 && status.fusion ? status.fusion[n] : null;
+  if (fu) {
+    const hm = fu.tag_height_measured;
+    row("Seen by", (fu.cameras && fu.cameras.length ? fu.cameras.join(", ") : "no camera") + (fu.method === "triangulated" ? " · triangulated" : ""),
+      fu.cameras && fu.cameras.length ? "" : "warn");
+    if (hm != null) row("Tag height", `${Math.abs(hm * 100) < 0.05 ? "0.0" : (hm * 100).toFixed(1)} cm, measured`);
+  }
   if (rc?.home) row("Home", `${rc.home.x}, ${rc.home.y}${rc.home.heading != null ? " · " + fmtH(rc.home.heading) : ""}`);
   row("Listening", p.known ? (p.online ? "yes, on ROS" : "no subscriber") : "n/a (no ROS)", p.known && !p.online ? "bad" : "");
   const cmd = c.command || {};

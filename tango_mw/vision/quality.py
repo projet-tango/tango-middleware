@@ -304,7 +304,7 @@ def parallax_check(snap, cfg: AppConfig, measured: Optional[Dict[str, float]] = 
     if missing and shift10 > 0.02:
         return _check("parallax", label, "bad" if shift10 > 0.08 else "warn",
                       f"tag height not set for {', '.join(missing)}; a tag 10 cm high is seen up to {shift10 * 100:.0f} cm off",
-                      "Robots tab: measure the height of each robot's tag above the floor and type it in 'Tag height'. "
+                      "Robots panel: measure the height of each robot's tag above the floor and type it in 'Tag height (cm)'. "
                       "With this camera position, positions are wrong by that much otherwise.")
     done = len(robots) - len(missing)
     auto = [n for n in measured if any(r.name == n and r.calibration.tag_height <= 0 for r in robots)]

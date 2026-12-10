@@ -33,12 +33,12 @@ is tag 1. You never convert anything by hand: the middleware speaks GAMA units t
 ## Printing the tags
 
 The middleware prints the tags of its configuration at their real size. Start it (see
-[Software setup](software.md)), open **Field & tags**, then:
+[Software setup](software.md)), open **Setup** in the left rail, scroll to *Print tags*, then:
 
-- **Boundary tags**: 100 mm, **Print boundary tags** (tags 0–3);
-- **Robot tags**: 60 mm, **Print robot tags** (tags 10, 11, 12, with a **FRONT** arrow).
+- **Boundary** size 100 mm, button **Boundary tags** (tags 0–3);
+- **Robot** size 60 mm, button **Robot tags** (tags 10, 11, 12, with a **FRONT** arrow).
 
-![Field & tags tab](images/field-tags.png)
+![Print tags, in the Setup panel](images/print-tags.png)
 
 In the print dialog choose **100 %** / **Actual size** (never "Fit to page"), then check the 100 mm ruler
 at the bottom of the sheet with a real ruler. Matte paper avoids glare. Cut along the dashed lines,
@@ -46,11 +46,12 @@ at the bottom of the sheet with a real ruler. Matte paper avoids glare. Cut alon
 
 ![Print sheet](images/print-sheet.png)
 
-Other buttons: **Download all (SVG + PNG)** gives vector files at real size (for a print shop or
-cardboard/foam board), and **Other ids** prints any tag (e.g. spares, or extra landmarks).
+Other buttons: **Download SVG + PNG** gives vector files at real size (for a print shop or
+cardboard/foam board), and **Other ids** → **Print these** prints any tag (e.g. spares, or extra
+landmarks).
 
 > Tag size rule of thumb: the camera must see at least **3 pixels per bit** of a tag (a tag36h11 is
-> 8 bits wide, black border included). The *Setup checks* tell you the actual value; 100 mm boundary
+> 8 bits wide, black border included). The *Tag size in the image* check tells you the actual value; 100 mm boundary
 > tags and 60 mm robot tags are comfortable at 1280×960 from 1.8 m.
 
 ## Laying the boundary tags
@@ -64,7 +65,7 @@ and every position is computed relative to them. A field that is not quite squar
 centimetres off, only means the GAMA world is that slightly different shape: nothing to correct.
 
 The real size only sets the units (speeds in m/s, placement tolerances). The middleware estimates it from
-the **printed size of the tags** (*Scan & assign*, see [Configuration](configuration.md)): within about
+the **printed size of the tags** (*Setup* → *Field corners*, see [Configuration](configuration.md)): within about
 2 %, which is plenty. Type a measured size instead if you have one.
 
 The tags must just stay where they are once set up (tape them down): moving a corner tag moves the GAMA
@@ -81,8 +82,8 @@ world with it.
 - In this scenario: **robot1 → tag 10**, **robot2 → tag 11**, **robot3 → tag 12**. If you mix them up,
   the middleware can find out which is which (see *Identify* in [Configuration](configuration.md)).
 
-- **Measure the height of each tag above the floor** (ruler, in cm): you will type it in each robot's card
-  (*Tag height*). Seen at an angle, a raised tag appears away from its robot; the middleware corrects it
+- **Measure the height of each tag above the floor** (ruler, in cm): you will type it in the Robots panel
+  (*Tag height (cm)*). Seen at an angle, a raised tag appears away from its robot; the middleware corrects it
   with this height and the camera position, which it works out by itself from the boundary tags.
 
 ## The phone above the field
@@ -118,11 +119,11 @@ estimates where the camera is from them. Measured with a simulated phone camera 
 
 (Simulated with a perfect lens: expect a few mm more for real.) So with a camera at head height:
 
-- **Type every robot's tag height** (Robots tab → *Tag height*). This is the one thing that matters: without
-  it positions are off by 10–30 cm. The *Tag height correction* setup check and the Start tab tell you when
-  it is missing, and by how much positions would be off.
+- **Type every robot's tag height** (Robots panel → *Tag height (cm)*). This is the one thing that matters:
+  without it positions are off by 10–30 cm. The *Tag height correction* check and the *Robot tag heights*
+  step of the checklist tell you when it is missing, and by how much positions would be off.
 - **Frame the 4 corner tags with a margin**: the near ones tend to fall out at the bottom of the image.
-- **Use `homography mode: locked`** (Field & tags): computed once with the field empty, it stays valid when
+- **Use `homography mode: locked`** (Setup → *Field and GAMA world* → *Boundary tags*): computed once with the field empty, it stays valid when
   robots pass in front of a corner tag, which happens a lot at a low angle. If the tripod gets bumped, it is
   recomputed automatically.
 - **Bigger robot tags or a higher resolution**: the far side of the field is seen from further away and
@@ -131,12 +132,12 @@ estimates where the camera is from them. Measured with a simulated phone camera 
 - Tall robots can hide each other from a low camera: put the camera higher, or on the side where robots
   rarely line up.
 
-The dashboard shows where the middleware thinks the camera is (*Camera position*), which is a quick sanity
-check of the setup:
+The Camera panel shows where the middleware thinks the camera is (*Cameras* → *Position (estimated)*),
+which is a quick sanity check of the setup:
 
-![Camera position on the dashboard](images/oblique-world.png)
+![A camera at head height, and its estimated position](images/oblique-camera.png)
 
-![Camera at head height, robots placed at home](images/oblique-start.png)
+![Robots placed at home, seen by that camera](images/oblique-scene.png)
 
 > Try a placement before installing it: in the configuration set `camera.source: synthetic`,
 > `camera.synthetic.view: oblique`, and `camera.synthetic.camera_x/camera_y/camera_height` (empty x/y =
@@ -159,22 +160,23 @@ it finds its own position from them, and all cameras then share the same frame �
 between them. A good pair: one camera above the field and one at head height on a side, or two tripods
 on two adjacent sides.
 
-**Camera** tab → *Cameras* → choose the source (*phone*, USB, simulated) → **+ Add a camera**, then
-**Apply & save**. For phones: open Tango Camera on the second phone, it pairs with the same code; each
-phone is given a camera and gets it back after a reboot (*Phones per camera* in the phone card; *Forget
-phone* frees a camera, e.g. to swap two phones).
+**Camera** panel → *Cameras* → *New camera*: choose the source (*phone*, USB, simulated) → **Add a
+camera**, then **Apply and save**. For phones: open Tango Camera on the second phone, it pairs with the
+same code; each phone is given a camera and gets it back after a reboot (*Phones per camera* in *Phone
+as camera*; *Forget phone* frees a camera, e.g. to swap two phones).
 
-![Cameras](images/multicam-cameras.png)
+![Two cameras](images/multicam-cameras.png)
 
-The *Preview* buttons (or the camera selector above every live view) show what each camera sees, with
-the fused robot positions drawn on it:
+Each camera has its block: its state, the boundary tags it sees, where it is, and the robots it sees.
+**Show** (or the camera selector at the top of the panel) shows what that camera sees, with the fused
+robot positions drawn on it. The image quality checks are given per camera:
 
-![The tripod camera](images/multicam-tripod-preview.png)
+![The tripod camera](images/multicam-tripod.png)
 
-The dashboard tells which cameras see each robot, and the measured tag heights (simulation: tags really
-12 cm high, nothing entered):
+Click a robot on the scene to see which cameras see it and the tag height measured by triangulation
+(simulation: tags really 12 cm high, nothing entered):
 
-![Seen by](images/multicam-robots.png)
+![Seen by two cameras, triangulated](images/multicam-robot.png)
 
 Measured in simulation (2 cameras, 1.5 m field, tags 12 cm high, height not entered): robots located
 within 1 mm by triangulation, tag heights measured within 2 mm. Positions and heights typed by hand
@@ -189,7 +191,8 @@ still take priority where you enter them.
 - **Even**, diffuse light: ceiling lights, or daylight without direct sun on the field. Avoid spots that
   make bright patches and reflections on the tags.
 - Moving robots need **short exposures** to stay sharp, hence **light**: the middleware's
-  *Setup checks* show the phone's exposure time and ISO, and the *motion blur at full speed*.
+  image quality checks (Camera panel) show the phone's exposure time and ISO, and the *motion blur at
+  full speed*.
 - Mains-powered lights flicker at 100 Hz (Europe). With a short exposure cap, use **10 ms** or **20 ms**
   so the brightness does not pulse between frames (the *Light flicker* check detects it).
 
