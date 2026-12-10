@@ -1,5 +1,5 @@
 /**
-* Name: Choregraphie
+* Name: Choreography
 * Description: Two physical robots dance a tango together: GAMA writes the choreography, the robots are
 *              agents of the ros_moving skill, and the Tango middleware does the driving.
 *
@@ -35,7 +35,7 @@
 *   'ns' below.
 * Tags: ros, ros2, robots, tango, ros_moving, formation, choreography
 */
-model choregraphie
+model choreography
 
 global {
 	// ------------------------------------------------------------------ the dancers
@@ -77,7 +77,7 @@ global {
 
 	// ------------------------------------------------------------------ ROS
 	string ns <- "/tango";
-	ros_node node <- ros_node("gama_choregraphie");
+	ros_node node <- ros_node("gama_choreography");
 	ros_publisher requests <- ros_publisher(node, ros_topic(ns + "/requests", "std_msgs/msg/String"));
 	ros_subscription world_state <- ros_subscription(node, ros_topic(ns + "/world/state", "std_msgs/msg/String"), 1);
 	ros_subscription robots_state <- ros_subscription(node, ros_topic(ns + "/robots/state", "std_msgs/msg/String"), 1);
@@ -303,7 +303,7 @@ species dancer skills: [ros_moving] {
 	}
 }
 
-experiment choregraphie type: gui {
+experiment choreography type: gui {
 	// GAMA must run in real time: the robots move in the real world
 	float minimum_cycle_duration <- 0.1;
 	parameter "Leader robot" var: leader_name;

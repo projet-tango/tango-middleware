@@ -79,8 +79,8 @@ To run again: stop the experiment, reload it: the placement starts over.
 
 ## A second model: a choreography for two robots
 
-[choregraphie.gaml](gama/choregraphie.gaml) makes two robots dance a tango together. Run its
-**choregraphie** experiment, with `robot1` as the leader and `robot2` as the follower (both can be
+[choreography.gaml](gama/choreography.gaml) makes two robots dance a tango together. Run its
+**choreography** experiment, with `robot1` as the leader and `robot2` as the follower (both can be
 changed in the parameters). It needs the [ROS 2 plugin for GAMA](https://github.com/projet-tango/gama.plugin.ros).
 
 - **GAMA writes the choreography.** The couple is one object: a centre that travels round the floor
