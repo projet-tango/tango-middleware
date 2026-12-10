@@ -90,5 +90,5 @@ measured tag height). Video per camera: `/api/stream.mjpg?camera=<name>`, `/api/
 | `/tango/estop` | `std_msgs/Bool` | `true` = emergency stop, `false` = release |
 | `/<robot>/cmd_vel` | `geometry_msgs/Twist` (configurable) | commands sent to the robots |
 
-The **ROS network** tab of the interface lists them all with what is connected on the other side, and
+**Expert** → *ROS network* → *Topics of the middleware* lists them all with what is connected on the other side, and
 the REST API of the interface is documented at `http://localhost:8080/api/docs`.

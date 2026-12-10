@@ -56,10 +56,15 @@ python -m tango_mw run
 Open **http://localhost:8080**. The [example configuration](examples/config-3-robots.yaml) already
 describes this manual's scenario (field, robots, phone camera, GAMA world, ROS domain 42).
 
-![The Start tab](images/help-bubble.png)
+The interface opens on the scene. Open **Setup** in the left rail: its checklist shows what is left to
+do, with a hint under each step that is not done yet.
 
-Every section of the interface has a **?** bubble: hover it (or tap it on a tablet) for an explanation.
-Settings that are rarely needed are folded under **Advanced settings**.
+![The Setup checklist on a fresh install](images/setup-todo.png)
+
+Most settings are short forms with a sentence of explanation under each field. Settings that are rarely
+needed are folded under **Advanced settings**. A change in a form is a draft until you choose: a bar
+appears at the top with **Discard**, **Apply** (live, not written to disk) and **Apply and save**
+(written to `config/config.yaml`).
 
 ### Start it automatically
 
@@ -77,24 +82,27 @@ python -m tango_mw service install --ros-setup /opt/ros/jazzy/setup.bash
 1. On the phone, download **tango-camera.apk** from the
    [Tango Camera releases](https://github.com/projet-tango/tango-camera-mobile/releases) (or the
    *Android APK* artifact of its GitHub Actions), open it and allow the installation.
-2. In the middleware, **Camera** tab: the source is `mobile` (already set by the example configuration;
-   otherwise click **Use a phone as camera**). The **Phone as camera** card shows a **pairing code** and a
-   **QR code**.
+2. In the middleware, open the **Camera** panel. The source is `mobile` (already set by the example
+   configuration; otherwise click **Use a phone as camera**). The **Phone as camera** section shows a
+   **pairing code** and a **QR code**.
 3. Open **Tango Camera** on the phone, allow the camera and notifications. It finds the middleware by
-   itself on the network: type the code, or tap **Scan QR code** and scan the card. Done: the code is
+   itself on the network: type the code, or tap **Scan QR code** and scan the code on the screen. Done: the code is
    remembered and the phone reconnects on its own from now on (Wi-Fi drop, middleware or phone restart).
 
-<img src="images/phone-app.png" alt="Tango Camera app" width="320"> ![Phone card in the middleware](images/phone-card.png)
+<img src="images/phone-app.png" alt="Tango Camera app" width="320">
 
-The card's **quick settings** are applied to the phone at once: resolution (prefer **1280×960, 4:3** for
-a square field), frame rate, **max exposure** (10 ms limits the motion blur), focus (**fixed** avoids the
-autofocus hunting), torch.
+![The phone in the Camera panel](images/phone-card.png)
+
+The **quick settings** are applied to the phone at once: resolution (prefer **1280×960, 4:3** for a
+square field), frame rate, **max exposure** (10 ms limits the motion blur), focus (**fixed** avoids the
+autofocus hunting), lens, torch. **Framing**, just above, sets the phone's **zoom** and can **crop** the
+image to the field: see [Configuration](configuration.md#the-camera).
 
 **Auto-start after a phone reboot**: in the app, tap **Allow opening at boot** and **Disable battery
 optimization**. For a phone dedicated to this job, tick **Home screen mode**: Android then opens the app at
 every boot.
 
-> **iPhone**: no app to install. Scan the card's QR code with the iPhone Camera app, accept the
+> **iPhone**: no app to install. Scan the QR code with the iPhone Camera app, accept the
 > self-signed certificate, tap **Start camera**. Keep the page in front (the browser stops the camera
 > when the screen locks).
 
@@ -106,6 +114,7 @@ every boot.
    then appear in the model library (*Recipes / ROS2*); run *01 Hello ROS* to check the plugin.
 3. Start GAMA from an environment where `ROS_DOMAIN_ID=42` is set.
 4. Import the demo model: [docs/gama/tango_demo.gaml](gama/tango_demo.gaml) (copy it into a GAMA
-   project).
+   project). A second model, [choreography.gaml](gama/choreography.gaml), makes two robots dance
+   together (see [Running the demo](demo.md#a-second-model-a-choreography-for-two-robots)).
 
 Next: [Configuration](configuration.md).

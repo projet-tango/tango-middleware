@@ -91,12 +91,12 @@ ROS 2 must be sourced in the service: pass `--ros-setup` (on Linux it is detecte
 3. Stick a tag on every robot, with the top of the tag facing the robot's front. The small remaining offset is measured by the `heading_offset` calibration. In *Robots*, declare each robot's name, `tag_id` and output.
 4. In *Camera & detection*, choose the source: a USB index (the *Detect local cameras* button lists them), a video file, an RTSP/HTTP URL, or `mobile` for a phone. Set the resolution, fps, FOURCC, exposure and rotation. Add the intrinsics if the lens distorts the image a lot.
 5. In *World & GAMA*, set the GAMA world size (`width` × `height`). By default the tags' bounding box maps to the whole GAMA world.
-6. Check that the *Setup checks* card (*Setup* and *Camera* panels) is green, with a robot driving across the area.
+6. Check that the *Image quality* checks (*Camera* panel) are green, with a robot driving across the area.
 7. Run the **full** calibration for each robot (*Calibration* panel), then test with manual driving.
 
 ### Setup checks (lighting and image quality)
 
-The middleware continuously measures whether the image is good enough for reliable tracking, mostly **on the tags themselves**: each detected tag is rectified and every bit is read and compared with the bit pattern it should have. Results (ok / warn / bad, with advice) are shown in the *Setup checks* card, in the status sentence and as a mark on the *Setup* rail item, in the log when they get worse, at `GET /api/checks`, and as `setup_checks` in `/tango/status`.
+The middleware continuously measures whether the image is good enough for reliable tracking, mostly **on the tags themselves**: each detected tag is rectified and every bit is read and compared with the bit pattern it should have. Results (ok / warn / bad, with advice) are shown in the *Image quality* section of the *Camera* panel, in the *Setup* checklist, as a mark on the *Camera* rail item, in the log when they get worse, at `GET /api/checks`, and as `setup_checks` in `/tango/status`.
 
 | Check | Measures | Warn / bad when |
 |---|---|---|
@@ -128,12 +128,12 @@ With `world.homography_mode: locked`, the locked homography is still compared wi
 Any phone can be the camera: an **Android app** ([tango-camera-mobile](https://github.com/projet-tango/tango-camera-mobile)) or, for an **iPhone** (or a phone without the app), a **web page** served by the middleware. The phone streams JPEG frames over Wi-Fi; nothing else changes (detection, homography, `rotate`/`flip`, intrinsics).
 
 1. Set the camera source to `mobile`: *Use a phone as camera* button in the *Camera* panel, or `--camera mobile`.
-2. The *Phone as camera* card shows a 6-digit **pairing code**, the addresses and a **QR code**.
+2. The *Phone as camera* section of the *Camera* panel shows a 6-digit **pairing code**, the addresses and a **QR code**.
 3. **Android**: open the app. It finds the middleware by itself (UDP broadcast); enter the code or scan the QR code once.
    **iPhone**: scan the QR code with the Camera app, accept the self-signed certificate, tap *Start camera*.
-4. The card then shows the phone, its frame rate, battery, temperature, sensor frame rate, JPEG encoding time, bandwidth and whether its screen is on.
+4. It then shows the phone, its frame rate, battery, temperature, sensor frame rate, JPEG encoding time, bandwidth and whether its screen is on.
 
-**Frame rate** (measured on a Pixel 9a, Wi-Fi, middleware on a laptop): 30 fps at 640×480, 1280×720 and 1920×1080 (`camera.fps: 30`); about 50–60 fps at 640×480 and 1280×720 with `camera.fps: 60` (49 fps at 1920×1080, 20 Mbit/s). The app pins the camera's exposure frame-rate range, otherwise auto-exposure drops to ~15 fps in dim light; the trade-off is a darker image in a dim room (raise `exposure_compensation` or add light). Shorter exposures also reduce motion blur on moving robots. Older phones are usually limited by JPEG encoding (shown in the card).
+**Frame rate** (measured on a Pixel 9a, Wi-Fi, middleware on a laptop): 30 fps at 640×480, 1280×720 and 1920×1080 (`camera.fps: 30`); about 50–60 fps at 640×480 and 1280×720 with `camera.fps: 60` (49 fps at 1920×1080, 20 Mbit/s). The app pins the camera's exposure frame-rate range, otherwise auto-exposure drops to ~15 fps in dim light; the trade-off is a darker image in a dim room (raise `exposure_compensation` or add light). Shorter exposures also reduce motion blur on moving robots. Older phones are usually limited by JPEG encoding (shown in the *Phone as camera* section).
 
 **Locked screen**: the Android app keeps streaming with the screen off or locked (foreground service), which saves most of the battery. A browser page stops the camera when the screen locks: on an iPhone keep the page in front, plugged in.
 
@@ -151,7 +151,7 @@ The phone receiver is separate from the web interface, which can therefore stay 
 
 On **Windows**, allow Python through the firewall on *private* networks for these ports (prompt on first run), and make sure the Wi-Fi network is set as *private*. Networks that isolate clients from each other (some guest/enterprise Wi-Fi) block discovery and streaming: use a dedicated router or a hotspot.
 
-> Security: with `camera.mobile.require_code: true` (default), only paired phones are accepted. *New code* in the card generates a new code and disconnects paired phones. One phone streams at a time: another phone is refused while the current one is sending frames.
+> Security: with `camera.mobile.require_code: true` (default), only paired phones are accepted. *New code* in the *Phone as camera* section generates a new code and disconnects paired phones. One phone streams at a time: another phone is refused while the current one is sending frames.
 
 The protocol (WebSocket + UDP discovery) is documented at the top of `tango_mw/vision/mobile.py`. REST endpoints: `GET /api/mobile`, `POST /api/mobile/new_code`, `POST /api/mobile/disconnect`, `GET /api/mobile/qr.png?data=…`.
 
@@ -167,7 +167,7 @@ Steps 2 and 3 can also be done by scanning the scene. The assistant only writes 
 
 The scan is also available through the REST API: `/api/setup/scan`, `/api/setup/propose_world`, `/api/setup/measure_tags`, `/api/setup/discover_robots`, `/api/robots/<name>/identify`, `/api/robots/<name>/assign_tag`. In the simulated camera, `camera.synthetic.extra_robots` adds robots missing from the configuration, for practice.
 
-> **Parallax / camera at head height**: a tag mounted on top of a robot appears shifted relative to the floor, a few cm with a camera above the field and 10–30 cm with a camera at head height looking at the field at an angle. Set each robot's tag height (*Tag height* in its card, `calibration.tag_height`): the middleware estimates the camera position and height from the boundary tags (`vision/camera_pose.py`: focal length from the perspective, or `world.parallax.fov_deg` when looking straight down) and corrects the positions (back to a few mm in simulation). The *Tag height correction* setup check says how far off positions would be otherwise. A measured camera position can be used instead (`world.parallax.auto_camera: false`). To try a camera placement without hardware: `camera.synthetic.view: oblique` with `camera_x/camera_y/camera_height` and `robot_tag_height`.
+> **Parallax / camera at head height**: a tag mounted on top of a robot appears shifted relative to the floor, a few cm with a camera above the field and 10–30 cm with a camera at head height looking at the field at an angle. Set each robot's tag height (*Tag height (cm)* in the *Robots* panel, `calibration.tag_height`): the middleware estimates the camera position and height from the boundary tags (`vision/camera_pose.py`: focal length from the perspective, or `world.parallax.fov_deg` when looking straight down) and corrects the positions (back to a few mm in simulation). The *Tag height correction* setup check says how far off positions would be otherwise. A measured camera position can be used instead (`world.parallax.auto_camera: false`). To try a camera placement without hardware: `camera.synthetic.view: oblique` with `camera_x/camera_y/camera_height` and `robot_tag_height`.
 
 ---
 
@@ -203,7 +203,7 @@ By default `logical.requests_in_logical: true`: speed is in GAMA units per secon
 - `"frame": "physical"` makes a request use m/s and radians (counter-clockwise).
 - `"stop": true` stops the robot (and cancels a go-to).
 - `{"robot": "robot1", "goto": {"x": 50, "y": 50, "heading": 90}}` drives the robot to a point (heading optional) with its calibration, then stops; `"goto": null` cancels. No need to resend it. A go-to has priority over speed requests for that robot.
-- `{"place": "home"}` or `{"place": {"robot1": {"x": .., "y": ..}, ...}}` places several robots **one after the other**, so nobody has to put them at exact spots by hand before a run (`home` = each robot's configured home position, settable with *Use current position* in its card, or the *Place robots at home* button). Progress is in the robot state: `goal.status` = `queued`, `moving`, `turning`, `waiting`, `arrived`, `failed` or `cancelled`. Settings: `goto.*` (speed, tolerances, clearance to other robots, timeout).
+- `{"place": "home"}` or `{"place": {"robot1": {"x": .., "y": ..}, ...}}` places several robots **one after the other**, so nobody has to put them at exact spots by hand before a run (`home` = each robot's configured home position, settable with *Set home here* on a selected robot, or sent with *Send all robots home* in the *Setup* panel). Progress is in the robot state: `goal.status` = `queued`, `moving`, `turning`, `waiting`, `arrived`, `failed` or `cancelled`. Settings: `goto.*` (speed, tolerances, clearance to other robots, timeout).
 - Any extra field (for example `goal_x`) is passed as is to the controller in `request.extra`.
 - A request stays valid for `safety.request_timeout` seconds. GAMA must therefore resend it every cycle, otherwise the robot stops. Set it in the *Robots* panel (*Safety stops*), applied and saved at once; 0 = never.
 
@@ -278,8 +278,8 @@ class MyController(Controller):
 
 ## Administration
 
-- **ROS network**: distribution, RMW, domain ID, discovery variables, list of nodes and topics (with the number of publishers and subscribers). For each middleware topic, the tab shows who is connected on the other side.
-- **Robot availability**: a robot is "reachable" if at least one node subscribes to its command topic. The tab also shows whether its tag is seen.
+- **ROS network**: distribution, RMW, domain ID, discovery variables, list of nodes and topics (with the number of publishers and subscribers). For each middleware topic, *Expert* → *ROS network* shows who is connected on the other side.
+- **Robot availability**: a robot is "reachable" if at least one node subscribes to its command topic. The *Setup* checklist counts them, and a selected robot shows *Listening*.
 - **GAMA**: number of publishers on `/tango/requests` and age of the last request.
 - **Camera**: the status sentence shows the frame rate; the *Camera* panel says why there is no image (camera closed, no frame for 3 s, waiting for a phone…).
 - **Emergency stop**: button in the UI or topic `/tango/estop`. Robots also stop automatically if their tag is lost, if the request has expired, if the homography is missing or if they leave the area (they can then only come back in).

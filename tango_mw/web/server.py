@@ -265,7 +265,7 @@ def create_web_app(app: App) -> FastAPI:
         """Bring robots to their home (default) or to {"robots": {name: pose}}, one after the other."""
         names = app.place(data.get("robots") or "home", data.get("frame", "logical"), "web")
         if not names:
-            raise HTTPException(400, "nothing to place: set a home position on the robots (Robots tab)")
+            raise HTTPException(400, "nothing to place: set a home position on the robots (select one on the scene, then Set home here)")
         return {"placing": names}
 
     @api.post("/api/robots/{name}/home_here")

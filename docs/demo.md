@@ -11,8 +11,8 @@ nav_order: 6
 
 ## Checklist
 
-On the middleware's **Start** tab, every step should be green except the last one (GAMA is not
-running yet):
+In the middleware's **Setup** panel, every step of the checklist should be green except the last one
+(GAMA is not running yet):
 
 1. Camera streaming — the phone is connected.
 2. Boundary tags in view — all 4, small reprojection error.
@@ -22,9 +22,10 @@ running yet):
 6. Robot tag heights (parallax) — every robot's tag height set (essential with a camera at head height).
 7. Robots calibrated — 3/3.
 8. Home positions set — optional (the demo model sends its own).
+9. GAMA connected — turns green once the model runs.
 
-Keep the **EMERGENCY STOP** button (top right of every page) at hand: it stops every robot at once,
-including during placement and calibration. Click it again to release.
+Keep **Stop all** (top right, or the **Space** key) at hand: it stops every robot at once, including
+during placement and calibration. To let them move again, press and hold it for one second.
 
 ## Run the GAMA model
 
@@ -52,17 +53,25 @@ Open [tango_demo.gaml](gama/tango_demo.gaml) in GAMA and run the **demo** experi
    Speeds are in GAMA units per second (8 units/s ≈ 12 cm/s on a 1.5 m field), headings in GAMA degrees.
    The middleware's controller turns them into wheel commands, with each robot's calibration.
 
-The dashboard shows the robots, what they were asked and the command sent to them:
+The scene shows the robots, and the top sentence says *GAMA running*. Click a robot to see what it was
+asked (*Moving · 6.0 u/s, heading 239°*), the command sent to it, and below, in *Tracking, last minute*,
+how well it followed. **Trails** (above the scene) draws where each robot went.
 
-![Demo running](images/demo-dashboard.png)
+![Demo running, robot2 selected](images/demo-dashboard.png)
+
+For an audience, switch to **Present** (top of the page): the scene alone, large, with the camera image
+in the corner. **Esc** goes back.
+
+![Present mode](images/present.png)
 
 The model's two parameters (cruise speed, distance kept between robots) can be changed while it runs.
 
 ## Stopping
 
-- **Pause or stop GAMA**: the requests stop, and after `safety.request_timeout` (1 s) every robot stops
-  by itself.
-- **Emergency stop** in the middleware, or publish `true` on `/tango/estop`.
+- **Pause or stop GAMA**: the requests stop, and after 1 s every robot stops by itself (*Stop when GAMA is
+  silent for*, in the Robots panel's *Safety stops*).
+- **Stop all** in the middleware (or **Space**), or publish `true` on `/tango/estop`.
+- **Stop this robot** on a selected robot stops that one only.
 - A robot also stops by itself if its tag is lost for 0.5 s, if the camera mapping is lost, or if it
   leaves the field (it can then only be driven back in).
 

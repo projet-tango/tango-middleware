@@ -399,6 +399,11 @@ table.checks tr { display: grid; grid-template-columns: minmax(150px, 46%) 1fr; 
 table.checks td { border: 0; }
 table.checks td:nth-child(3) { grid-column: 1 / -1; padding-top: 0; }
 table.checks td:nth-child(3):empty { display: none; }
+table.checks td:first-child { white-space: normal; }  /* long names ("tripod: Boundary tags detected") wrap, never run into the value */
+table.cams td:first-child { width: 42%; color: var(--graphite); }
+table.cams .camhead th { padding-top: 14px; text-align: left; font-weight: 400; }
+table.cams .camhead th:last-child { text-align: right; }
+table.cams tbody:first-child .camhead th { padding-top: 4px; }
 
 /* review pass */
 .glabel { font-family: var(--display); font-weight: 600; }
@@ -410,7 +415,7 @@ table.checks td:nth-child(3):empty { display: none; }
 body[data-mode="present"] .floor { stroke-width: 2.2; }
 body[data-mode="present"] .robot .body { transform: scale(1.35); }
 body[data-mode="present"] .movelabel { font-size: 16px; }
-body[data-mode="present"] .sentence { font-family: var(--display); font-size: 20px; }
+body[data-mode="present"] .sentence { font-family: var(--display); font-size: clamp(15px, 1.15vw, 20px); }
 @media (max-width: 640px) {
   .sentence span + span::before, .sentence b + span::before { content: none; }
   .sentence span:nth-of-type(n+2) { display: none; }

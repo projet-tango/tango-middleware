@@ -114,7 +114,7 @@ function connect() {
     if (m.type === "welcome") { welcomed = true; backoff = 1000; setState("Connected to " + m.server, "ok", ""); $("#pairrow").style.display = "none"; }
     else if (m.type === "settings") { settings = { ...settings, ...m }; try { await openCamera(); applyTrackSettings(); } catch (e) { setState("Camera unavailable", "bad", e.message); } }
     else if (m.type === "error") {
-      if (m.reason === "bad_code") { $("#pairrow").style.display = ""; setState("Wrong pairing code", "bad", "Enter the code shown in the middleware interface (Camera tab)."); backoff = 5000; }
+      if (m.reason === "bad_code") { $("#pairrow").style.display = ""; setState("Wrong pairing code", "bad", "Enter the code shown in the middleware interface (Camera panel)."); backoff = 5000; }
       else if (m.reason === "busy") { setState("Another phone is already streaming", "warn", "Retrying automatically…"); backoff = 5000; }
       else if (m.reason === "replaced") backoff = 500;
     }
@@ -157,7 +157,7 @@ async function sendStats() {
 async function start() {
   if (running) return;
   if (!window.isSecureContext || !navigator.mediaDevices) {
-    setState("Insecure page: the camera is blocked", "bad", "Open the https:// address shown in the middleware interface (Camera tab) and accept the certificate.");
+    setState("Insecure page: the camera is blocked", "bad", "Open the https:// address shown in the middleware interface (Camera panel) and accept the certificate.");
     return;
   }
   try { await openCamera(); } catch (e) { setState("Camera access denied", "bad", e.message); return; }
