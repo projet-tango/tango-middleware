@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-10T00:00:00Z",
+  "title": "Design System: Tango middleware",
+  "extensions": {
+    "colorMeta": {
+      "tango-red": { "role": "primary", "displayName": "Tango Red", "canonical": "#E63329", "tonalRamp": ["#3D0D0A", "#6B1611", "#99211A", "#C42A21", "#E63329", "#EF7468", "#F6B1A9", "#FCE6E3"] },
+      "tango-red-ink": { "role": "primary", "displayName": "Tango Red Ink", "canonical": "#BF2A20", "tonalRamp": ["#330B08", "#5C140F", "#8A1E17", "#BF2A20", "#D9564B", "#E88B83", "#F3C1BC", "#FBEAE8"] },
+      "estop-danger": { "role": "secondary", "displayName": "E-STOP Danger", "canonical": "#B3261E", "tonalRamp": ["#300A08", "#57130F", "#801C16", "#B3261E", "#D1534A", "#E38A84", "#F1C1BD", "#FBE9E8"] },
+      "bone": { "role": "neutral", "displayName": "Bone", "canonical": "#F3EFE6", "tonalRamp": ["#2A2823", "#4A463E", "#6E695E", "#948E80", "#B9B2A4", "#D8D2C5", "#E8E3D9", "#F3EFE6"] },
+      "floor": { "role": "neutral", "displayName": "Floor", "canonical": "#FBF9F4", "tonalRamp": ["#2B2A27", "#4C4A45", "#716E67", "#98948B", "#BFBAB0", "#DEDAD1", "#F0EDE6", "#FBF9F4"] },
+      "paper": { "role": "neutral", "displayName": "Paper", "canonical": "#FFFFFF", "tonalRamp": ["#262626", "#474747", "#6B6B6B", "#919191", "#B8B8B8", "#DBDBDB", "#F0F0F0", "#FFFFFF"] },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#141414", "tonalRamp": ["#141414", "#2B2B2B", "#454545", "#626262", "#828282", "#A6A6A6", "#CCCCCC", "#F0F0F0"] },
+      "graphite": { "role": "neutral", "displayName": "Graphite", "canonical": "#5C5A55", "tonalRamp": ["#1C1B19", "#33322F", "#4A4844", "#5C5A55", "#7F7C76", "#A5A29C", "#CCCAC5", "#F0EFED"] },
+      "hair": { "role": "neutral", "displayName": "Hair", "canonical": "#D8D2C5", "tonalRamp": ["#2A2722", "#4A453C", "#6E675A", "#948C7D", "#B9B2A4", "#D8D2C5", "#E8E3D9", "#F5F2EC"] },
+      "hair-soft": { "role": "neutral", "displayName": "Hair Soft", "canonical": "#E8E3D9", "tonalRamp": ["#2B2924", "#4C4840", "#716B60", "#978F83", "#BDB6A9", "#D8D2C5", "#E8E3D9", "#F7F5F0"] },
+      "ok-green": { "role": "status", "displayName": "OK Green", "canonical": "#1D7442", "tonalRamp": ["#0A2717", "#124628", "#1D7442", "#2F9659", "#5CB57F", "#92D0A9", "#C6E7D2", "#EDF7F0"] },
+      "warn-ochre": { "role": "status", "displayName": "Warn Ochre", "canonical": "#8A5300", "tonalRamp": ["#2E1C00", "#573400", "#8A5300", "#B06C08", "#C08419", "#DCAE5C", "#EED3A0", "#FBEFD6"] },
+      "warn-fill": { "role": "status", "displayName": "Warn Fill", "canonical": "#FBEFD6", "tonalRamp": ["#2E1C00", "#573400", "#8A5300", "#B06C08", "#DCAE5C", "#EAD5A8", "#F5E6C4", "#FBEFD6"] },
+      "bad-fill": { "role": "status", "displayName": "Bad Fill", "canonical": "#FBE4E1", "tonalRamp": ["#330B08", "#5C140F", "#8A1E17", "#BF2A20", "#D9564B", "#EFC4BE", "#F6D6D2", "#FBE4E1"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The selected robot's name in the inspector; robot card names at 20px." },
+      "wordmark": { "displayName": "Wordmark", "purpose": "TANGO beside the logo figures in the top bar." },
+      "headline": { "displayName": "Headline", "purpose": "Drawer and inspector titles." },
+      "title": { "displayName": "Title", "purpose": "Section heads inside drawers; 14px inside the inspector." },
+      "body": { "displayName": "Body", "purpose": "All UI text, buttons, inputs and the status sentence; tabular figures." },
+      "label": { "displayName": "Label", "purpose": "Notes, field labels, key names, tables, small buttons." },
+      "notation": { "displayName": "Notation", "purpose": "Scene annotations: move labels, axis letters, boundary tag ids (12px)." },
+      "mono": { "displayName": "Mono", "purpose": "Coordinates, measured values, event times, logs, grid labels and chart ticks." }
+    },
+    "shadows": [
+      { "name": "hairline-seam", "value": "0 1px 0 #D8D2C5", "purpose": "The top bar's lower edge." },
+      { "name": "lift", "value": "0 1px 2px rgba(20,20,20,.12)", "purpose": "Checked segment of the mode switch (active rail item at .08)." },
+      { "name": "stop-glow", "value": "0 2px 6px rgba(179,38,30,.28)", "purpose": "The E-STOP at rest only; removed once engaged." },
+      { "name": "float", "value": "0 6px 20px rgba(20,20,20,.18)", "purpose": "Video picture-in-picture; the swapped plan inset at .25." },
+      { "name": "overlay", "value": "0 8px 24px rgba(20,20,20,.25)", "purpose": "Toasts." },
+      { "name": "focus-well", "value": "0 0 0 3px rgba(20,20,20,.08)", "purpose": "Focused inputs, with an ink border." },
+      { "name": "scrim", "value": "0 0 0 100vmax rgba(20,20,20,.25)", "purpose": "Drawer overlay on screens under 1080px." }
+    ],
+    "motion": [
+      { "name": "ease", "value": "cubic-bezier(.16, 1, .3, 1)", "purpose": "Every state transition." },
+      { "name": "control-state", "value": ".15s", "purpose": "Background, border and colour changes on controls." },
+      { "name": "fold-chevron", "value": ".2s", "purpose": "Disclosure chevron rotation; robot body fill change." },
+      { "name": "toast-in", "value": ".3s, from opacity 0 and 8px below", "purpose": "Toast entrance." },
+      { "name": "pip-swap", "value": ".35s", "purpose": "Video and plan swapping places." },
+      { "name": "estop-hold", "value": "1s linear", "purpose": "Hold-to-release fill on the engaged E-STOP; kept under reduced motion." }
+    ],
+    "breakpoints": [
+      { "name": "compact-desktop", "value": "1280px" },
+      { "name": "tablet", "value": "1080px" },
+      { "name": "phone", "value": "640px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Default bordered paper button for most actions.",
+      "html": "<button class=\"ds-btn\">Scan</button>",
+      "css": ".ds-btn { font: 500 14px/1 Geist, system-ui, sans-serif; color: #141414; background: #FFFFFF; border: 1px solid #D8D2C5; border-radius: 3px; height: 34px; padding: 0 12px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; transition: border-color .15s cubic-bezier(.16,1,.3,1), background-color .15s cubic-bezier(.16,1,.3,1); } .ds-btn:hover { border-color: #141414; } .ds-btn:active { transform: translateY(1px); } .ds-btn:focus-visible { outline: 2px solid #BF2A20; outline-offset: 2px; }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Ink-filled button for the one main action in a row.",
+      "html": "<button class=\"ds-btn-primary\">Apply and save</button>",
+      "css": ".ds-btn-primary { font: 500 14px/1 Geist, system-ui, sans-serif; color: #FFFFFF; background: #141414; border: 1px solid #141414; border-radius: 3px; height: 34px; padding: 0 12px; display: inline-flex; align-items: center; cursor: pointer; transition: background-color .15s cubic-bezier(.16,1,.3,1); } .ds-btn-primary:hover { background: #2B2B2B; } .ds-btn-primary:active { transform: translateY(1px); } .ds-btn-primary:focus-visible { outline: 2px solid #BF2A20; outline-offset: 2px; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Transparent secondary action (Cancel, Discard, optional tools).",
+      "html": "<button class=\"ds-btn-ghost\">Cancel</button>",
+      "css": ".ds-btn-ghost { font: 500 14px/1 Geist, system-ui, sans-serif; color: #141414; background: transparent; border: 1px solid #D8D2C5; border-radius: 3px; height: 34px; padding: 0 12px; display: inline-flex; align-items: center; cursor: pointer; transition: border-color .15s cubic-bezier(.16,1,.3,1); } .ds-btn-ghost:hover { border-color: #141414; } .ds-btn-ghost:focus-visible { outline: 2px solid #BF2A20; outline-offset: 2px; }"
+    },
+    {
+      "name": "Emergency Stop",
+      "kind": "custom",
+      "refersTo": "estop",
+      "description": "The one loud control: stops every robot; engaged state requires a one-second hold to release.",
+      "html": "<div class=\"ds-estop-row\"><button class=\"ds-estop\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"5\" y=\"5\" width=\"14\" height=\"14\" fill=\"currentColor\"/></svg><span>Stop all</span><kbd>Space</kbd></button><button class=\"ds-estop on\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"5\" y=\"5\" width=\"14\" height=\"14\" fill=\"#B3261E\"/></svg><span>Stopped · hold to release</span></button></div>",
+      "css": ".ds-estop-row { display: flex; gap: 12px; } .ds-estop { position: relative; overflow: hidden; height: 44px; padding: 0 16px 0 14px; display: inline-flex; align-items: center; gap: 10px; background: #B3261E; border: 1px solid #B3261E; color: #fff; font: 600 15px/1 Geist, system-ui, sans-serif; border-radius: 3px; box-shadow: 0 2px 6px rgba(179,38,30,.28); cursor: pointer; transition: background-color .15s cubic-bezier(.16,1,.3,1); } .ds-estop:hover { background: #9C1F18; border-color: #9C1F18; } .ds-estop:focus-visible { outline: 2px solid #BF2A20; outline-offset: 2px; } .ds-estop kbd { font: 500 11px/1 'Geist Mono', ui-monospace, monospace; padding: 3px 5px; border: 1px solid rgba(255,255,255,.45); border-radius: 3px; } .ds-estop.on { background: #fff; color: #BF2A20; border: 2px solid #B3261E; box-shadow: none; } .ds-estop.on:hover { background: #fff; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Paper field with hairline border and an ink focus well.",
+      "html": "<input class=\"ds-input\" placeholder=\"/{name}/cmd_vel\">",
+      "css": ".ds-input { font: 14px/1.3 Geist, system-ui, sans-serif; color: #141414; background: #fff; border: 1px solid #D8D2C5; border-radius: 3px; height: 32px; padding: 0 8px; } .ds-input:hover { border-color: #B9B2A4; } .ds-input:focus { border-color: #141414; outline: none; box-shadow: 0 0 0 3px rgba(20,20,20,.08); }"
+    },
+    {
+      "name": "Mode Switch",
+      "kind": "chip",
+      "refersTo": "mode-switch",
+      "description": "Setup / Run / Present segmented control in a bone well.",
+      "html": "<div class=\"ds-modes\" role=\"radiogroup\"><button role=\"radio\" aria-checked=\"false\">Setup</button><button role=\"radio\" aria-checked=\"true\">Run</button><button role=\"radio\" aria-checked=\"false\">Present</button></div>",
+      "css": ".ds-modes { display: inline-flex; border: 1px solid #D8D2C5; border-radius: 3px; padding: 2px; gap: 2px; background: #F3EFE6; } .ds-modes button { height: 28px; padding: 0 12px; border: 0; border-radius: 3px; background: transparent; font: 500 13px/1 Geist, system-ui, sans-serif; color: #5C5A55; cursor: pointer; } .ds-modes button:hover { color: #141414; } .ds-modes button:focus-visible { outline: 2px solid #BF2A20; outline-offset: 2px; } .ds-modes button[aria-checked=\"true\"] { background: #fff; color: #141414; box-shadow: 0 1px 2px rgba(20,20,20,.12); }"
+    },
+    {
+      "name": "Rail",
+      "kind": "nav",
+      "refersTo": "rail-item",
+      "description": "Left section rail: icon over label, active item a white sheet with a red-ink icon, red flag for attention.",
+      "html": "<nav class=\"ds-rail\"><button class=\"active\"><svg viewBox=\"0 0 24 24\"><rect x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\"/><path d=\"M12 7v10M7 12h10\"/></svg><span>Scene</span></button><button><svg viewBox=\"0 0 24 24\"><path d=\"M4 6.5l1.6 1.6L8.5 5M4 12.5l1.6 1.6 2.9-3.1M4 18.5l1.6 1.6 2.9-3.1M11.5 7h8.5M11.5 13h8.5M11.5 19h8.5\"/></svg><span>Setup</span><b class=\"flag\"></b></button><button><svg viewBox=\"0 0 24 24\"><path d=\"M12 3.5l7 16-7-3.6-7 3.6z\"/></svg><span>Robots</span></button></nav>",
+      "css": ".ds-rail { display: flex; flex-direction: column; gap: 2px; padding: 10px 6px; width: 76px; background: #F3EFE6; } .ds-rail button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 58px; gap: 5px; border: 0; border-radius: 3px; background: transparent; color: #5C5A55; font: 12px/1 Geist, system-ui, sans-serif; cursor: pointer; } .ds-rail svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; } .ds-rail button:hover { background: rgba(20,20,20,.05); color: #141414; } .ds-rail button:focus-visible { outline: 2px solid #BF2A20; outline-offset: 2px; } .ds-rail button.active { background: #fff; color: #141414; box-shadow: 0 1px 2px rgba(20,20,20,.08); } .ds-rail button.active svg { color: #BF2A20; } .ds-rail .flag { position: absolute; top: 9px; right: 16px; width: 8px; height: 8px; border-radius: 50%; background: #E63329; box-shadow: 0 0 0 2px #F3EFE6; }"
+    },
+    {
+      "name": "Scene Robot Marks",
+      "kind": "custom",
+      "refersTo": "robot-chip",
+      "description": "Plan notation: an unselected robot with its name chip, the selected robot in Tango red with its next move, and a boundary-tag registration crosshair.",
+      "html": "<svg class=\"ds-scene\" viewBox=\"0 0 360 160\" width=\"360\" height=\"160\"><rect x=\"0\" y=\"0\" width=\"360\" height=\"160\" class=\"floor\"/><g class=\"regmark\" transform=\"translate(30,130)\"><circle r=\"14\"/><rect x=\"-5.6\" y=\"-5.6\" width=\"11.25\" height=\"11.25\"/><line x1=\"-20\" x2=\"20\"/><line y1=\"-20\" y2=\"20\"/><text x=\"17\" y=\"-13\" class=\"taglabel\">0</text></g><g transform=\"translate(90,80)\"><path class=\"body\" d=\"M 16 0 L -10 10.5 L -5.5 0 L -10 -10.5 Z\"/><rect class=\"chip\" x=\"16\" y=\"-27\" width=\"38\" height=\"18\" rx=\"2\"/><text class=\"chiptext\" x=\"22\" y=\"-14\">r2</text></g><line class=\"move\" x1=\"220\" y1=\"100\" x2=\"300\" y2=\"60\"/><path class=\"target\" d=\"M293,60h14M300,53v14\"/><text class=\"movelabel\" x=\"310\" y=\"51\">→ (80, 40)</text><g class=\"sel\" transform=\"translate(220,100)\"><circle class=\"ring\" r=\"22\"/><path class=\"body\" d=\"M 16 0 L -10 10.5 L -5.5 0 L -10 -10.5 Z\" transform=\"rotate(-27)\"/><rect class=\"chip\" x=\"16\" y=\"-27\" width=\"38\" height=\"18\" rx=\"2\"/><text class=\"chiptext\" x=\"22\" y=\"-14\">r1</text></g></svg>",
+      "css": ".ds-scene .floor { fill: #FBF9F4; stroke: #141414; stroke-width: 1; } .ds-scene .regmark circle, .ds-scene .regmark line { fill: none; stroke: #141414; stroke-width: 1; } .ds-scene .regmark rect { fill: #141414; } .ds-scene .taglabel { font: 600 12px 'Bricolage Grotesque', Geist, sans-serif; fill: #141414; } .ds-scene .body { fill: #141414; stroke: #FBF9F4; stroke-width: 1.5; } .ds-scene .chip { fill: #fff; stroke: #D8D2C5; stroke-width: 1; } .ds-scene .chiptext { font: 500 12px Geist, sans-serif; fill: #141414; } .ds-scene .sel .ring { fill: none; stroke: #E63329; stroke-width: 2; } .ds-scene .sel .body { fill: #E63329; } .ds-scene .sel .chip { fill: #BF2A20; stroke: #BF2A20; } .ds-scene .sel .chiptext { fill: #fff; } .ds-scene .move { stroke: #E63329; stroke-width: 1.5; stroke-dasharray: 5 4; } .ds-scene .target { stroke: #E63329; stroke-width: 1.5; fill: none; } .ds-scene .movelabel { font: 600 13px 'Bricolage Grotesque', Geist, sans-serif; fill: #BF2A20; paint-order: stroke; stroke: #FBF9F4; stroke-width: 4px; }"
+    },
+    {
+      "name": "Toast",
+      "kind": "card",
+      "refersTo": "toast",
+      "description": "Non-blocking message bottom-right; red-ink when something failed.",
+      "html": "<div class=\"ds-toasts\"><div class=\"ds-toast\"><p>Configuration applied.</p></div><div class=\"ds-toast bad\"><p>Configuration rejected: robot r2 has no tag.</p><button>Close</button></div></div>",
+      "css": ".ds-toasts { display: grid; gap: 8px; width: 380px; } .ds-toast { display: flex; align-items: flex-start; gap: 10px; background: #141414; color: #fff; padding: 10px 10px 10px 14px; border-radius: 3px; box-shadow: 0 8px 24px rgba(20,20,20,.25); font: 14px/1.45 Geist, system-ui, sans-serif; animation: ds-toast-in .3s cubic-bezier(.16,1,.3,1); } .ds-toast p { margin: 4px 0; flex: 1; } .ds-toast.bad { background: #BF2A20; } .ds-toast button { font: 500 13px/1 Geist, sans-serif; height: 28px; padding: 0 10px; color: #fff; background: transparent; border: 1px solid rgba(255,255,255,.35); border-radius: 3px; cursor: pointer; } .ds-toast button:hover { border-color: #fff; } .ds-toast button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; } @keyframes ds-toast-in { from { opacity: 0; transform: translateY(8px); } }"
+    },
+    {
+      "name": "Alert Band",
+      "kind": "card",
+      "refersTo": "alert-bad",
+      "description": "Full-width status band under the top bar that names the fix.",
+      "html": "<div class=\"ds-alert bad\"><p>All robots are stopped. To let them move again, press and hold the stop button for one second.</p></div><div class=\"ds-alert warn\"><p>Corner tag 2 is not seen; the field is held from the last known position.</p></div>",
+      "css": ".ds-alert { display: flex; align-items: center; gap: 16px; padding: 8px 20px; border-bottom: 1px solid #D8D2C5; font: 14px/1.45 Geist, system-ui, sans-serif; color: #141414; } .ds-alert p { margin: 0; flex: 1; } .ds-alert.bad { background: #FBE4E1; border-color: #EFC4BE; } .ds-alert.bad p { font-weight: 500; } .ds-alert.warn { background: #FBEFD6; border-color: #EAD5A8; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Floor Notation, pared",
+    "overview": "The scene is the app. One quiet floor plan fills the centre of the screen and every task (setup, robots, calibration, camera, expert settings) opens beside it, as a drawer from the left rail or as the inspector on the right. The plan is drawn the way a choreographer or a surveyor notates a floor: a bone ground, a lighter field, ink hairlines at 1px, and registration crosshairs where the boundary tags lock the field. Nothing is annotated except the robot under the eye.\n\nThe interface is a working tool for modellers, often run live in front of an audience and sometimes projected. Density is moderate: a single status sentence in the top bar says how the bench is, state is carried by line weight, dash and mark shape before colour, and the one loud object on screen is the emergency stop. Panels are white sheets laid on the bone ground with hairline seams, not floating cards.\n\nThe system is related to the TANGO project site, not a copy of it. The link is carried by the logo figures in the top-left mark beside a Bricolage Grotesque wordmark and by one shared reminder, the Tango red (#E63329); the site's wider token set is not reproduced. The world refuses the category's tab-per-subsystem console and its dark fleet-map dashboard.",
+    "keyCharacteristics": [
+      "A light, paper-and-ink world: bone ground, white panels, near-black ink, warm greys.",
+      "One accent, Tango red, reserved for the selection and the active item; a separate darker red only on the emergency stop.",
+      "State by weight, dash and shape first, colour second.",
+      "Hairline construction: 1px rules and 3px corners everywhere; shadows only for things that truly float.",
+      "Three typefaces with fixed jobs: Geist for the UI, Geist Mono for numbers that are read as coordinates, Bricolage Grotesque for names, the wordmark and scene notation."
+    ],
+    "rules": [
+      { "name": "The One Selection Rule", "body": "Tango red marks the selected robot and the active item. If more than one robot on the plan is red, something is wrong.", "section": "colors" },
+      { "name": "The Stop Owns Its Red Rule", "body": "E-STOP Danger (#B3261E) appears on the emergency stop alone; no other control or banner borrows it.", "section": "colors" },
+      { "name": "The Mark Not The Line Rule", "body": "Status colour sits on the dot, the chip or the word, never on a whole row or panel. A step that is to do keeps ink text and gets a red mark and a \"to do\" suffix.", "section": "colors" },
+      { "name": "The Coordinates Are Mono Rule", "body": "Any number the operator reads as a position, pose or measured value is set in Geist Mono; prose numbers stay in Geist with tabular figures.", "section": "typography" },
+      { "name": "The Names Are Bricolage Rule", "body": "Bricolage Grotesque is for names and notation (wordmark, robot names, scene labels), never for running UI text or controls.", "section": "typography" },
+      { "name": "The Sheets Not Cards Rule", "body": "Panels are sheets on the ground, divided by hairlines; they carry no shadow and no rounded corners of their own.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep Tango red (#E63329 / #BF2A20) on the selected robot, the active item and the attention flag; one selection at a time.",
+      "Do carry state by weight, dash and mark shape first: dashed for lost, missing or estimated; hollow for warning; square for bad; half opacity for disabled.",
+      "Do annotate only the selected robot on the plan; every other robot gets its name chip and nothing more.",
+      "Do mark boundary tags with registration crosshairs and show when one is not seen.",
+      "Do draw with 1px hairlines and 3px corners; reserve shadows for the mode switch, active rail item, E-STOP at rest, the video inset and toasts.",
+      "Do set coordinates, measured values, times and logs in Geist Mono with tabular figures.",
+      "Do show problems as non-blocking alert bands or toasts that name the fix; keep stopping everything one action away.",
+      "Do signal the TANGO link through the logo figures and the shared red only."
+    ],
+    "donts": [
+      "Don't use E-STOP Danger (#B3261E) for anything but the emergency stop.",
+      "Don't paint a whole row, step or panel in a status colour; colour the mark, not the line.",
+      "Don't annotate, ring or colour unselected robots, or turn trails on by default.",
+      "Don't give drawer or inspector panels their own shadows, rounded corners or card frames.",
+      "Don't set UI text or controls in Bricolage Grotesque, or prose in Geist Mono.",
+      "Don't reproduce the TANGO site's full token set or layout; borrow the logo and the red, not the site.",
+      "Don't use a dark fleet-map dashboard or a tab per subsystem; tasks open beside the plan.",
+      "Don't use browser alert(); it freezes the page while robots move."
+    ]
+  }
+}

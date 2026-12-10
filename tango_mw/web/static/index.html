@@ -4,208 +4,242 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tango middleware</title>
+<link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
-<header>
-  <div class="brand">Tango <span>GAMA ↔ robots middleware</span></div>
-  <div class="badges" id="badges"></div>
-  <button id="estop" class="estop" title="Stops every robot at once (also on ROS topic /tango/estop)">EMERGENCY STOP</button>
+<body data-mode="run">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-scene" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17"/><path d="M12 7v10M7 12h10"/></symbol>
+  <symbol id="i-setup" viewBox="0 0 24 24"><path d="M4 6.5l1.6 1.6L8.5 5M4 12.5l1.6 1.6 2.9-3.1M4 18.5l1.6 1.6 2.9-3.1M11.5 7h8.5M11.5 13h8.5M11.5 19h8.5"/></symbol>
+  <symbol id="i-robots" viewBox="0 0 24 24"><path d="M12 3.5l7 16-7-3.6-7 3.6z"/></symbol>
+  <symbol id="i-calib" viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M7 17l4-5 3 2.5L19 7"/><circle cx="11" cy="12" r=".9"/><circle cx="14" cy="14.5" r=".9"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3.5 7.5h4l1.5-2.5h6l1.5 2.5h4v11h-17z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-expert" viewBox="0 0 24 24"><path d="M5 4v16M12 4v16M19 4v16"/><path d="M3 15h4M10 8h4M17 13h4"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4L3.5 7.5 7 11M3.5 7.5H17M17 13l3.5 3.5L17 20M20.5 16.5H7"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.6M12 16.6v.4"/></symbol>
+</svg>
+
+<header class="top">
+  <a class="mark" href="#" title="Tango middleware" aria-label="Tango middleware, back to the scene">
+    <svg viewBox="16 30 82 58" aria-hidden="true"><path d="M48.59,59.16c12.06.33,10.6-12.59,10.6-12.59l-5.750-.06s1.49,7.31-6.22,7.24c2.25-.87,3.85-3.050,3.85-5.61v-2.21c0-3.33-2.7-6.02-6.02-6.02h-5.07l-1.6-3.9c.81-.69,1.32-1.72,1.32-2.87,0-2.08-1.69-3.77-3.77-3.77s-3.77,1.69-3.77,3.770,1.69,3.77,3.77,3.77c.09,0,.18,0,.26-.01l1.23,3h-1.27c-2.5,0-4.64,1.52-5.55,3.69-1.31.59-2.22,1.91-2.22,3.43s.91,2.84,2.22,3.43c.52,1.23,1.45,2.25,2.6,2.9-3.7.02-7.37.36-9.23,1.67-4.53,3.21-4.83,8.47-4.83,8.47l6.23.19s0-2.48,1.9-4.12c2.21-1.91,5.61-.82,6.6,1.48s.59,6.02.49,9.73c-.05,2.18-3.68,2.89-4.23-.49-3,.05-5.41.16-5.41.16,0,0-.52,8.12,7.5,8.11,9.43-.02,8.140-9.1,8.14-9.1,0,0,4.97.72,6.82,3.71.87,1.41.55,6.97.55,6.97l6.33.07s.09-7.42-.06-9.34c-.44-5.71-7.38-6.88-7.38-6.88,0,0-.98-4.92,1.97-4.84Z"/><path d="M67.52,74.48c-11.34.33-9.97-12.59-9.97-12.59l5.4-.06s-1.4,7.31,5.85,7.24c-2.12-.87-3.62-3.05-3.62-5.61v-2.21c0-3.33,2.54-6.02,5.66-6.02h4.77l1.5-3.9c-.76-.69-1.24-1.72-1.24-2.87,0-2.08,1.59-3.77,3.55-3.77s3.55,1.69,3.55,3.77-1.59,3.77-3.550,3.77c-.08,0-.17,0-.25-.01l-1.16,3h1.2c2.35,0,4.37,1.52,5.22,3.69,1.23.59,2.08,1.91,2.08,3.43s-.86,2.84-2.08,3.43c-.49,1.23-1.36,2.25-2.45,2.9,3.48.02,6.93.36,8.68,1.67,4.26,3.21,4.54,8.47,4.54,8.47l-5.86.19s0-2.48-1.78-4.12c-2.08-1.910-5.27-.82-6.2,1.48s-.55,6.02-.47,9.73c.05,2.18,3.46,2.89,3.98-.49,2.82.05,5.09.16,5.09.16,0,0,.49,8.12-7.06,8.11-8.87-.02-7.65-9.1-7.65-9.1,0,0-4.67.72-6.41,3.71-.82,1.41-.52,6.97-.52,6.97l-5.95.07s-.08-7.42.06-9.34c.41-5.71,6.94-6.88,6.94-6.88,0,0,.92-4.92-1.86-4.84Z"/></svg>
+    <span>TANGO</span>
+  </a>
+  <p id="sentence" class="sentence" role="status" aria-live="polite">Connecting to the middleware…</p>
+  <div class="modes" role="radiogroup" aria-label="Mode">
+    <button role="radio" data-mode="setup" aria-checked="false" title="Setup: the checklist stays open beside the scene">Setup</button>
+    <button role="radio" data-mode="run" aria-checked="true" title="Run: the scene with the selected robot">Run</button>
+    <button role="radio" data-mode="present" aria-checked="false" title="Present: the scene alone, for a projector (Esc to leave)">Present</button>
+  </div>
+  <button id="estop" class="estop" aria-pressed="false" title="Stops every robot at once (also on ROS topic /tango/estop). Shortcut: Space">
+    <svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>
+    <span class="estop-label">Stop all</span><kbd>Space</kbd>
+  </button>
 </header>
-<nav id="tabs">
-  <button data-tab="start" class="active">Start</button>
-  <button data-tab="dash">Dashboard</button>
-  <button data-tab="camera">Camera</button>
-  <button data-tab="world">Field & tags</button>
-  <button data-tab="deploy">Scan & assign</button>
-  <button data-tab="robots">Robots</button>
-  <button data-tab="controllers">Controllers</button>
-  <button data-tab="network">ROS network</button>
-  <button data-tab="system">System</button>
-</nav>
-<div id="savebar" class="savebar hidden">
-  <span>Unapplied changes</span>
+
+<div id="alerts" class="alerts" aria-live="assertive"></div>
+<div id="savebar" class="savebar hidden" role="region" aria-label="Unapplied changes">
+  <span>You have changes that are not applied yet.</span>
   <button id="revert" class="ghost">Discard</button>
   <button id="apply">Apply</button>
-  <button id="applysave" class="primary">Apply & save</button>
+  <button id="applysave" class="primary">Apply and save</button>
 </div>
-<div id="unsaved" class="savebar info hidden">
-  <span>Configuration applied but not saved to disk</span>
+<div id="unsaved" class="savebar quiet hidden" role="region" aria-label="Unsaved configuration">
+  <span>The configuration is applied but not saved to disk.</span>
   <button id="savecfg" class="primary">Save</button>
 </div>
-<main>
-  <section id="tab-start" class="tab active">
-    <div class="grid2">
-      <div class="card"><h3>Setup, step by step <span class="help" data-help="Follow the steps in order. Each line turns green on its own when the middleware sees that the step is done. Click a step to open the place where it is done.">?</span></h3>
+
+<div class="shell">
+  <nav class="rail" aria-label="Sections">
+    <button data-panel="" class="active" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-scene"/></svg><span>Scene</span></button>
+    <button data-panel="setup"><svg class="ic" aria-hidden="true"><use href="#i-setup"/></svg><span>Setup</span><b class="flag" id="pip-setup" hidden></b></button>
+    <button data-panel="robots"><svg class="ic" aria-hidden="true"><use href="#i-robots"/></svg><span>Robots</span></button>
+    <button data-panel="calibration"><svg class="ic" aria-hidden="true"><use href="#i-calib"/></svg><span>Calibration</span></button>
+    <button data-panel="camera"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span>Camera</span><b class="flag" id="pip-camera" hidden></b></button>
+    <button data-panel="expert"><svg class="ic" aria-hidden="true"><use href="#i-expert"/></svg><span>Expert</span></button>
+  </nav>
+
+  <aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
+    <div class="drawer-head">
+      <h2 id="drawer-title">Setup</h2>
+      <button class="icon ghost" id="drawer-close" title="Close (Esc)" aria-label="Close the panel"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="drawer-body">
+
+      <!-- ===================================================== setup -->
+      <section class="panel" id="panel-setup" data-title="Setup">
+        <p class="lead">Each line turns green on its own when the middleware sees the step done. Click a line to go where it is done.</p>
         <ol id="steps" class="steps"></ol>
-      </div>
-      <div class="card"><h3>Live view <span class="help" data-help="What the camera sees. Green outlines: boundary tags; orange: robots (with their heading arrow); red: unknown tags. The yellow grid is the GAMA world.">?</span></h3>
-        <div class="row"><select class="camsel" title="Camera shown"></select></div>
-        <img id="stream0" class="preview" alt="camera stream">
+        <p class="note">The <a href="https://projet-tango.github.io/tango-middleware/" target="_blank" rel="noopener">setup manual</a> walks through a full setup: 3 robots, a phone camera, a GAMA model.</p>
+
+        <h3 id="sec-place">Place the robots</h3>
         <div class="row">
-          <button id="placeall" class="primary" title="Drive every robot to its home position, one after the other">Place robots at home</button>
-          <button id="cancelplace" class="ghost">Cancel placement</button>
-          <span id="placeinfo" class="muted small"></span>
+          <button id="placeall" class="primary" title="Drive every robot to its home position, one after the other">Send all robots home</button>
+          <button id="cancelplace" class="ghost">Cancel</button>
+          <span id="placeinfo" class="note"></span>
         </div>
-        <p class="muted small">Need help? The <a href="https://projet-tango.github.io/tango-middleware/" target="_blank">setup manual</a>
-          walks through a complete setup: 3 robots, a phone camera, a GAMA model (also in <code>docs/</code> of the repository).</p>
-      </div>
-    </div>
-  </section>
 
-  <section id="tab-dash" class="tab">
-    <div class="grid2">
-      <div class="card video"><div class="row"><select class="camsel" title="Camera shown"></select></div><img id="stream" alt="camera stream"><div class="muted small" id="videoinfo"></div></div>
-      <div class="card">
-        <h3>World <span class="help" data-help="The homography maps image pixels to metres on the floor. It needs at least 4 boundary tags in view. The reprojection error tells how well the tags agree with their configured positions (a few mm is good).">?</span></h3>
-        <div id="worldinfo" class="kv"></div>
-        <h3>GAMA <span class="help" data-help="GAMA publishes JSON requests on /tango/requests. 'Active' means a request arrived less than 2 s ago. Robots stop when requests stop (safety.request_timeout).">?</span></h3>
-        <div id="gamainfo" class="kv"></div>
-      </div>
-    </div>
-    <div class="card"><h3>Setup checks <span class="help" data-help="Is the image good enough for reliable tracking? Measured on the tags themselves: contrast, glare, size, sharpness, detection stability, plus frame rate, flicker and, with a phone, its exposure and the motion blur at full speed.">?</span></h3>
-      <div class="tablewrap"><table class="checks" data-checks></table></div>
-    </div>
-    <div class="card">
-      <h3>Robots <span class="help" data-help="Live state of every robot: where it is (metres and GAMA units), what it was asked, the command sent to it and whether its ROS command topic has a subscriber (the robot is listening).">?</span></h3>
-      <div class="tablewrap"><table id="robottable"></table></div>
-    </div>
-  </section>
-
-  <section id="tab-deploy" class="tab">
-    <p class="muted">Quick setup by scanning the scene. Proposals are written to the configuration being edited:
-      check them, then click "Apply".</p>
-    <div class="grid2">
-      <div class="card"><h3>1. Scan the scene <span class="help" data-help="Lists every tag the camera sees for a moment, with its current role. Unknown tags can be turned into robots or landmarks from here.">?</span></h3>
-        <div class="row"><label>Duration (s) <input id="scandur" type="number" value="1" step="0.5" min="0.2"></label>
-          <button id="scanbtn">Scan</button><span id="scaninfo" class="muted small"></span></div>
+        <h3 id="sec-scan">Scan the field</h3>
+        <p class="note">Lists every tag the camera sees for a moment, with its role. Unknown tags can become robots or landmarks. Proposals go to the draft: check them, then Apply.</p>
+        <div class="row"><label>Duration <input id="scandur" type="number" value="1" step="0.5" min="0.2" class="num"> s</label>
+          <button id="scanbtn">Scan</button><span id="scaninfo" class="note"></span></div>
         <div class="tablewrap"><table id="scantable"></table></div>
-      </div>
-      <div class="card video"><img id="stream3" alt="preview"></div>
-    </div>
-    <div class="grid2">
-      <div class="card"><h3>2. World frame <span class="help" data-help="The 4 tags closest to the image corners become the corners of the world (and of the GAMA world), wherever they were laid: positions are always relative to them. No measuring needed: leave width and height empty and they are estimated from the printed tag size (it only sets the units: m/s, tolerances). The top of the image is +y.">?</span></h3>
-        <div class="field"><label>Width (m) <small>centre to centre, x axis — empty = estimated</small></label><input id="wwidth" type="number" step="any" placeholder="auto"></div>
-        <div class="field"><label>Height (m) <small>y axis — empty = estimated</small></label><input id="wheight" type="number" step="any" placeholder="auto"></div>
-        <div class="field"><label>Rotation</label><select id="wrot"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div>
-        <div class="field"><label>Mirror (x flipped)</label><input id="wmirror" type="checkbox"></div>
+
+        <h3 id="sec-world">Field corners</h3>
+        <p class="note">The 4 tags nearest the image corners become the corners of the field and of the GAMA world. No measuring needed: empty width and height are estimated from the printed tag size.</p>
+        <div class="field"><label for="wwidth">Width (m) <small>centre to centre, empty = estimated</small></label><input id="wwidth" type="number" step="any" placeholder="auto"></div>
+        <div class="field"><label for="wheight">Height (m) <small>empty = estimated</small></label><input id="wheight" type="number" step="any" placeholder="auto"></div>
+        <div class="field"><label for="wrot">Rotation</label><select id="wrot"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div>
+        <div class="field"><label for="wmirror">Mirror (x flipped)</label><input id="wmirror" type="checkbox"></div>
         <div class="row"><button id="proposeworld">Propose the corners</button></div>
         <div id="worldproposal"></div>
-        <h3>Extra landmarks <span class="help" data-help="Optional. Once the homography is valid, other tags lying on the floor can be measured and added: the world can then still be computed when a corner tag is hidden by a robot.">?</span></h3>
-        <div class="row"><button id="measureextra" class="ghost">Measure and add the unknown tags</button><span id="measureinfo" class="small"></span></div>
-      </div>
-      <div class="card"><h3>3. Robots <span class="help" data-help="Create robots from unknown tags, or discover them on ROS (topics like /robot1/cmd_vel). Then 'Identify' spins each robot for a second and keeps the tag that turned: no need to know which tag is on which robot.">?</span></h3>
-        <div class="row"><button id="robotsfromtags" class="ghost">Create one robot per unknown tag</button>
-          <input id="disctpl" size="18" placeholder="/{name}/cmd_vel"><button id="discover" class="ghost">Discover on ROS</button></div>
+        <details class="fold"><summary>Extra landmarks</summary>
+          <p class="note">Once the field is located, other tags lying on the floor can be measured and added, so the field is still found when a corner tag is hidden.</p>
+          <div class="row"><button id="measureextra" class="ghost">Measure the unknown tags</button><span id="measureinfo" class="note"></span></div>
+        </details>
+
+        <h3 id="sec-assign">Robots and their tags</h3>
+        <p class="note">Create robots from unknown tags or find them on ROS, then Identify spins each robot briefly and keeps the tag that turned.</p>
+        <div class="row"><button id="robotsfromtags" class="ghost">One robot per unknown tag</button></div>
+        <div class="row"><input id="disctpl" size="18" placeholder="/{name}/cmd_vel" aria-label="Command topic template"><button id="discover" class="ghost">Find robots on ROS</button></div>
         <div id="discoverout"></div>
-        <h3>Assign each robot to its tag</h3>
         <div class="row"><button id="identifyall" class="primary">Identify all unassigned robots</button>
-          <label class="small">motion <select id="identmotion"><option value="turn">turn</option><option value="forward">forward</option></select></label>
-          <label class="small">raw command <input id="identraw" type="number" step="any" placeholder="auto"></label></div>
+          <label class="note">motion <select id="identmotion"><option value="turn">turn</option><option value="forward">forward</option></select></label>
+          <label class="note">raw command <input id="identraw" type="number" step="any" placeholder="auto" class="num"></label></div>
         <div class="tablewrap"><table id="identtable"></table></div>
-      </div>
-    </div>
-  </section>
 
-  <section id="tab-camera" class="tab">
-    <div class="card"><h3>Cameras <span class="help" data-help="Several cameras can film the field: fewer blind spots (a robot hidden from one camera is seen by another), a larger area, better accuracy. Each camera must see at least 4 boundary tags; it finds its own position from them. A robot seen by two cameras is triangulated: its position no longer depends on its tag height, which is measured automatically.">?</span></h3>
-      <div class="tablewrap"><table id="camtable"></table></div>
-      <div class="row"><label class="small">New camera source <select id="newcamsrc"><option value="mobile">phone</option><option value="0">USB camera 0</option><option value="1">USB camera 1</option><option value="synthetic">simulated</option></select></label>
-        <button id="addcam" class="ghost">+ Add a camera</button></div>
-      <div id="form-cameras"></div>
-    </div>
-    <div class="grid2">
-      <div class="card"><h3>Main camera <span class="help" data-help="Where the images come from: a USB camera index (0, 1…), a video file, an RTSP/HTTP URL, 'mobile' for a phone, or 'synthetic' for the built-in simulator. Advanced settings (exposure, FOURCC, lens intrinsics…) are folded below.">?</span></h3><div id="form-camera"></div>
-        <div class="row"><button id="probe" class="ghost">Detect local cameras</button><span id="probeout" class="muted small"></span></div>
-      </div>
-      <div class="card" id="mobilecard"><h3>Phone as camera <span class="help" data-help="An Android phone (Tango Camera app) or an iPhone (web page) streams its camera over Wi-Fi. The app finds the middleware by itself; type the pairing code once (or scan the QR code). The quick settings below are applied to the phone immediately.">?</span></h3>
-        <div id="phonecontrols"></div><div id="mobilebox"></div></div>
-      <div class="card"><h3>Setup checks <span class="help" data-help="Lighting and image quality, measured on the tags. Fix the red lines first: they make tracking unreliable.">?</span></h3><div class="tablewrap"><table class="checks" data-checks></table></div></div>
-      <div class="card"><h3>AprilTag detection <span class="help" data-help="The tag family must match the printed tags (tag36h11 by default). The other settings trade speed for robustness; the defaults suit most setups.">?</span></h3><div id="form-detector"></div>
-        <h3>Preview <select class="camsel" title="Camera shown"></select></h3><img id="stream2" class="preview" alt="preview">
-      </div>
-    </div>
-  </section>
+        <h3 id="sec-field">Field and GAMA world</h3>
+        <details class="fold"><summary>Boundary tags (metres, x right, y up)</summary><div id="form-world"></div>
+          <div class="row"><button id="relock" class="ghost">Locate the field again</button></div></details>
+        <details class="fold"><summary>GAMA world size and axes</summary><div id="form-logical"></div></details>
 
-  <section id="tab-world" class="tab">
-    <div class="grid2">
-      <div class="card"><h3>Boundary tags (physical frame, metres) <span class="help" data-help="The tags lying on the floor that define the area, with the position of their CENTRE in metres (x to the right, y up). At least 4 must be visible. The 'Scan & assign' tab can fill this in for you.">?</span></h3>
-        <div id="form-world"></div>
-        <div class="row"><button id="relock" class="ghost">Recompute / re-lock the homography</button></div>
-      </div>
-      <div class="card"><h3>GAMA world <span class="help" data-help="Size of the GAMA environment that maps onto the area: by default the bounding box of the boundary tags becomes the whole GAMA world. With the origin at the top left, headings are GAMA's (0 = east, clockwise).">?</span></h3>
-        <div id="form-logical"></div>
-      </div>
-    </div>
-    <div class="card"><h3>Print tags <span class="help" data-help="Print the tags of this configuration at their real size: open the sheet, print at 100 % ('Actual size'), check the 100 mm ruler, cut along the dashed lines keeping the white margin. Robot tags carry a FRONT arrow: stick it towards the front of the robot.">?</span></h3>
-      <div class="row">
-        <label>Boundary tags <input id="tagsize" type="number" value="100" min="10" step="5"> mm</label>
-        <label>Robot tags <input id="rtagsize" type="number" value="60" min="10" step="5"> mm</label>
-        <a id="printworld" class="button" target="_blank">Print boundary tags</a>
-        <a id="printrobots" class="button" target="_blank">Print robot tags</a>
-        <a id="printall" class="button ghost" target="_blank">Print all</a>
-        <a id="ziptags" class="button ghost">Download all (SVG + PNG)</a>
-      </div>
-      <div class="row"><label>Other ids <input id="tagids" placeholder="e.g. 4, 5, 20-23" size="16"></label>
-        <a id="printcustom" class="button ghost" target="_blank">Print these</a></div>
-      <div id="taggallery" class="taggallery"></div>
-    </div>
-  </section>
-
-  <section id="tab-robots" class="tab">
-    <div class="row"><button id="addrobot">+ Add a robot</button>
-      <span class="help" data-help="Each robot has a name (its ROS namespace), the id of the tag stuck on it, an output topic (Twist on /name/cmd_vel by default), a controller, a calibration and an optional home position used to place it before a GAMA run.">?</span></div>
-    <div id="robotcards"></div>
-  </section>
-
-  <section id="tab-controllers" class="tab">
-    <div class="grid2">
-      <div class="card"><h3>Available controllers <span class="help" data-help="A controller turns a GAMA request (speed + heading) into a robot command (linear + angular speed). heading_pid suits most differential robots.">?</span></h3><div id="ctrllist"></div>
-        <h3>Loading errors</h3><div id="ctrlerrors" class="muted small">none</div>
-      </div>
-      <div class="card"><h3>Controller editor <span class="help" data-help="Write your own controller in Python: files are reloaded as soon as they are saved. Any Controller subclass with a name attribute becomes available to the robots.">?</span></h3>
+        <h3 id="sec-print">Print tags</h3>
+        <p class="note">Print at 100 % (actual size) and check the 100 mm ruler. Robot tags carry a FRONT arrow: stick it towards the front of the robot.</p>
         <div class="row">
-          <select id="ctrlfiles"></select>
-          <button id="ctrlopen" class="ghost">Open</button>
-          <input id="ctrlnewname" placeholder="controller_name">
-          <button id="ctrlnew" class="ghost">Create from template</button>
-          <button id="ctrlreload" class="ghost">Reload all</button>
+          <label>Boundary <input id="tagsize" type="number" value="100" min="10" step="5" class="num"> mm</label>
+          <label>Robot <input id="rtagsize" type="number" value="60" min="10" step="5" class="num"> mm</label>
         </div>
-        <textarea id="ctrlcode" spellcheck="false" class="code" placeholder="Open or create a file"></textarea>
-        <div class="row"><button id="ctrlsave" class="primary">Save & reload</button><span id="ctrlmsg" class="small"></span></div>
-      </div>
-    </div>
-  </section>
+        <div class="row">
+          <a id="printworld" class="button" target="_blank">Boundary tags</a>
+          <a id="printrobots" class="button" target="_blank">Robot tags</a>
+          <a id="printall" class="button ghost" target="_blank">All</a>
+          <a id="ziptags" class="button ghost">Download SVG + PNG</a>
+        </div>
+        <div class="row"><label>Other ids <input id="tagids" placeholder="4, 5, 20-23" size="12"></label>
+          <a id="printcustom" class="button ghost" target="_blank">Print these</a></div>
+        <div id="taggallery" class="taggallery"></div>
+      </section>
 
-  <section id="tab-network" class="tab">
-    <div class="grid2">
-      <div class="card"><h3>ROS 2 environment <span class="help" data-help="GAMA, the robots and the middleware must share the same ROS_DOMAIN_ID and RMW, and be on the same network.">?</span></h3><div id="rosenv" class="kv"></div></div>
-      <div class="card"><h3>Robot availability <span class="help" data-help="A robot is reachable when a ROS node subscribes to its command topic.">?</span></h3><div id="presence"></div></div>
-    </div>
-    <div class="card"><h3>Middleware interface <span class="help" data-help="Every topic the middleware publishes or listens to, and what is connected on the other side.">?</span></h3>
-      <div class="tablewrap"><table id="topicmap"></table></div></div>
-    <div class="grid2">
-      <div class="card"><h3>Visible nodes <span id="nodecount" class="muted"></span></h3><ul id="nodes" class="list"></ul></div>
-      <div class="card"><h3>Visible topics <input id="topicfilter" placeholder="filter"></h3><div class="tablewrap"><table id="topics"></table></div></div>
-    </div>
-  </section>
+      <!-- ===================================================== robots -->
+      <section class="panel" id="panel-robots" data-title="Robots">
+        <div class="row"><button id="addrobot">Add a robot</button></div>
+        <div id="robotcards"></div>
+      </section>
 
-  <section id="tab-system" class="tab">
-    <div class="grid2">
-      <div class="card"><h3>ROS 2</h3><div id="form-ros"></div><p class="muted small">Changing the namespace, node or domain restarts the bus.</p></div>
-      <div class="card"><h3>Safety <span class="help" data-help="When robots stop on their own: no GAMA request for a while, tag lost, out of the area.">?</span></h3><div id="form-safety"></div>
-        <h3>Placement (go to position) <span class="help" data-help="How robots drive to a position when GAMA sends {'goto': …} or when you click 'Place robots at home'.">?</span></h3><div id="form-goto"></div>
-        <h3>Plugins</h3><div id="form-plugins"></div>
-        <h3>Web interface</h3><div id="form-web"></div><p class="muted small">Host/port take effect on the next start.</p></div>
+      <!-- ===================================================== calibration -->
+      <section class="panel" id="panel-calibration" data-title="Calibration">
+        <div class="row"><label for="calrobot">Robot</label><select id="calrobot"></select></div>
+        <p class="lead" id="calsummary"></p>
+        <div class="row">
+          <select id="calproc" aria-label="Procedure"></select>
+          <button id="calstart" class="primary">Calibrate</button>
+          <button id="calcancel" class="ghost">Cancel</button>
+        </div>
+        <p class="note">Give the robot about 50 cm of free floor around it. The run takes about a minute and saves its result.</p>
+        <div id="caljob"></div>
+        <div id="calcharts" class="charts"></div>
+        <details class="fold"><summary>Procedure options (JSON)</summary><textarea id="calopts" class="json" spellcheck="false"></textarea></details>
+        <details class="fold"><summary>Calibration log</summary><pre id="callog" class="logs"></pre></details>
+      </section>
+
+      <!-- ===================================================== camera -->
+      <section class="panel" id="panel-camera" data-title="Camera">
+        <p class="lead">The video is shown large in the scene while this panel is open.</p>
+        <div class="row"><select class="camsel" title="Camera shown" aria-label="Camera shown"></select></div>
+        <h3>Image quality</h3>
+        <div class="tablewrap"><table class="checks" data-checks></table></div>
+        <h3>Phone as camera</h3>
+        <div id="phonecontrols"></div><div id="mobilebox"></div>
+        <h3>Cameras</h3>
+        <div class="tablewrap"><table id="camtable"></table></div>
+        <div class="row"><label class="note">New camera <select id="newcamsrc"><option value="mobile">phone</option><option value="0">USB camera 0</option><option value="1">USB camera 1</option><option value="synthetic">simulated</option></select></label>
+          <button id="addcam" class="ghost">Add a camera</button></div>
+        <div id="form-cameras"></div>
+        <details class="fold"><summary>Main camera settings</summary><div id="form-camera"></div>
+          <div class="row"><button id="probe" class="ghost">Detect local cameras</button><span id="probeout" class="note"></span></div></details>
+        <details class="fold"><summary>Tag detection</summary><div id="form-detector"></div></details>
+      </section>
+
+      <!-- ===================================================== expert -->
+      <section class="panel" id="panel-expert" data-title="Expert">
+        <h3 id="sec-network">ROS network</h3>
+        <div id="rosenv" class="kv"></div>
+        <h4>Robot availability</h4><div id="presence"></div>
+        <details class="fold"><summary>Topics of the middleware</summary><div class="tablewrap"><table id="topicmap"></table></div></details>
+        <details class="fold"><summary>Visible nodes <span id="nodecount"></span></summary><ul id="nodes" class="list"></ul></details>
+        <details class="fold"><summary>Visible topics</summary><input id="topicfilter" placeholder="filter" aria-label="Filter topics"><div class="tablewrap"><table id="topics"></table></div></details>
+
+        <h3 id="sec-controllers">Controllers</h3>
+        <p class="note">A controller turns a GAMA request (speed and heading) into a robot command. heading_pid suits most differential robots.</p>
+        <div id="ctrllist"></div>
+        <h4>Loading errors</h4><div id="ctrlerrors" class="note">none</div>
+        <details class="fold"><summary>Controller editor (Python)</summary>
+          <div class="row">
+            <select id="ctrlfiles" aria-label="Controller file"></select>
+            <button id="ctrlopen" class="ghost">Open</button>
+            <input id="ctrlnewname" placeholder="controller_name" aria-label="New controller name">
+            <button id="ctrlnew" class="ghost">New from template</button>
+            <button id="ctrlreload" class="ghost">Reload all</button>
+          </div>
+          <textarea id="ctrlcode" spellcheck="false" class="code" placeholder="Open or create a file"></textarea>
+          <div class="row"><button id="ctrlsave" class="primary">Save and reload</button><span id="ctrlmsg" class="note"></span></div>
+        </details>
+
+        <h3 id="sec-system">System</h3>
+        <details class="fold"><summary>ROS 2</summary><div id="form-ros"></div><p class="note">Changing the namespace, node or domain restarts the bus.</p></details>
+        <details class="fold"><summary>Safety</summary><div id="form-safety"></div></details>
+        <details class="fold"><summary>Go to position</summary><div id="form-goto"></div></details>
+        <details class="fold"><summary>Plugins</summary><div id="form-plugins"></div></details>
+        <details class="fold"><summary>Web interface</summary><div id="form-web"></div><p class="note">Host and port take effect on the next start.</p></details>
+        <div class="row"><span id="cfgpath" class="note"></span></div>
+        <div class="row"><a class="button ghost" href="/api/config" download="config.json">Download configuration (JSON)</a>
+          <a class="button ghost" href="/api/docs" target="_blank" rel="noopener">REST API</a></div>
+        <h3 id="sec-log">Log</h3>
+        <div id="logs" class="logs"></div>
+      </section>
     </div>
-    <div class="card"><h3>Configuration</h3>
-      <div class="row"><span id="cfgpath" class="muted small"></span>
-        <a class="button ghost" href="/api/config" download="config.json">Download (JSON)</a>
-        <a class="button ghost" href="/api/docs" target="_blank">REST API</a></div>
+  </aside>
+
+  <main class="stage" id="stage" aria-label="Scene">
+    <div class="layers" role="group" aria-label="Layers">
+      <button class="layer" data-layer="plan" aria-pressed="true">Plan</button>
+      <button class="layer" data-layer="video" aria-pressed="true">Video</button>
+      <button class="layer" data-layer="trails" aria-pressed="false">Trails</button>
+      <button class="layer" data-layer="grid" aria-pressed="true">GAMA grid</button>
+      <span class="hint" id="hint" hidden></span>
     </div>
-    <div class="card"><h3>Log</h3><div id="logs" class="logs"></div></div>
-  </section>
-</main>
+    <div class="plan-wrap" id="planwrap">
+      <svg id="plan" class="plan" role="img" aria-label="Top view of the field and robots"></svg>
+      <p id="planempty" class="planempty" hidden></p>
+    </div>
+    <figure class="pip" id="pipbox">
+      <img id="video" alt="Live camera image with the detected tags">
+      <figcaption><span id="videoinfo">camera</span>
+        <button class="icon ghost" id="swapvideo" title="Swap video and plan" aria-label="Swap video and plan"><svg class="ic"><use href="#i-swap"/></svg></button></figcaption>
+    </figure>
+  </main>
+
+  <aside class="inspector" id="inspector" aria-label="Details"></aside>
+</div>
+
+<footer class="events" aria-label="Recent events">
+  <ol id="events"></ol>
+  <button class="ghost small" id="showlog">Full log</button>
+</footer>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script src="/static/charts.js"></script>
+<script src="/static/scene.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,38 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "createdAt": "2026-12-09T19:52:21.191Z",
+        "reason": "brand commitment: PRODUCT.md and the TANGO site tokens.css name Geist / Geist Mono as the family typefaces"
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist mono",
+        "createdAt": "2026-12-09T19:52:21.326Z",
+        "reason": "brand commitment: TANGO site tokens.css (Geist Mono)"
+      },
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "tango_mw/web/static/index.html"
+        ],
+        "createdAt": "2026-12-09T19:52:21.601Z",
+        "reason": "the camera <img> receives the live MJPEG stream from app.js on load; it is never shown without it"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "tango_mw/web/static/style.css"
+        ],
+        "createdAt": "2026-12-09T19:52:25.172Z",
+        "reason": "brand commitment: TANGO bone ground (#F3EFE6) from the site's ink/bone tokens; the direction contract names it"
+      }
+    ]
+  }
+}

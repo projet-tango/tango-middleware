@@ -291,6 +291,21 @@ def create_web_app(app: App) -> FastAPI:
             _bad(exc)
         return job.describe()
 
+    @api.get("/api/robots/{name}/calibration")
+    def calibration_details(name: str):
+        """Last (or running) calibration of a robot with its measurements: points, fits, residuals, path."""
+        try:
+            return {"job": app.calibration_details(name)}
+        except KeyError:
+            raise HTTPException(404, f"unknown robot: {name}")
+
+    @api.get("/api/robots/{name}/history")
+    def robot_history(name: str, seconds: float = 60.0):
+        try:
+            return app.robot_history(name, seconds)
+        except KeyError:
+            raise HTTPException(404, f"unknown robot: {name}")
+
     @api.delete("/api/robots/{name}/calibrate")
     def cancel_calibration(name: str):
         app.manager.cancel_calibration(name)
