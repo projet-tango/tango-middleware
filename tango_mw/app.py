@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import collections
+import dataclasses
 import json
 import logging
 import math
@@ -22,7 +23,7 @@ from .control.goal import Goal
 from .control.manager import ControlManager
 from .control.registry import ControllerRegistry
 from .frames import LogicalFrame, apply_h
-from .vision.camera import FrameSource, OpenCVSource, postprocess
+from .vision.camera import FrameSource, OpenCVSource, apply_crop, postprocess
 from .vision.detector import TagDetector
 from .vision.mobile import MobileHub, MobileSource, new_pairing_code
 from .vision.quality import SetupChecks
@@ -74,6 +75,8 @@ class CameraUnit:
         self.next_open = 0.0
         self.snapshot = WorldSnapshot()
         self.frame: Optional[np.ndarray] = None
+        self.crop_offset = (0, 0)  # where the shown frame starts in the full image (crop)
+        self.full_size: Optional[tuple] = None  # (w, h) of the full image, before the crop
         self.frame_seq = 0
         self.fps = 0.0
         self.last_frame_time = 0.0
@@ -154,6 +157,8 @@ class App:
                 u = CameraUnit(cam, cfg)
                 if getattr(self, "_running", False):
                     self._start_unit(u)
+            elif u.cfg != cam and cam.model_copy(update={"crop": u.cfg.crop}) == u.cfg:
+                u.cfg = cam  # only the crop changed: the next frame uses it, nothing to reopen or re-measure
             elif u.cfg != cam:
                 u.cfg = cam
                 u.close_source()
@@ -274,23 +279,28 @@ class App:
                 continue
             failures = 0
             frame = postprocess(frame, cam)
+            full_size = (frame.shape[1], frame.shape[0])
+            frame, off = apply_crop(frame, cam.crop)
             dt = stamp - last
             last = stamp
             if dt > 0:
                 u.fps = 0.9 * u.fps + 0.1 / dt if u.fps else 1.0 / dt
             try:
-                dets = det.detect(frame)
-                snap = u.tracker.process(dets, stamp, (frame.shape[1], frame.shape[0]), u.fps)
+                local = det.detect(frame)
+                # back to full-image pixels: the homography and the camera pose ignore the crop
+                dets = [dataclasses.replace(d, corners=d.corners + off) for d in local] if off != (0, 0) else local
+                snap = u.tracker.process(dets, stamp, full_size, u.fps)
             except Exception as exc:  # pragma: no cover
                 log.exception("Detection error (%s): %s", u.name, exc)
                 continue
             u.snapshot = snap
             u.frame = frame
+            u.crop_offset, u.full_size = off, full_size
             u.frame_seq += 1
             u.last_frame_time = time.time()
             self._fuse()
             stats = src.phone_stats() if hasattr(src, "phone_stats") else None
-            u.checks.update(frame, dets, snap, self.cfg, u.fps, stats, camera=cam,
+            u.checks.update(frame, local, snap, self.cfg, u.fps, stats, camera=cam,
                             single_camera=len(self.units) == 1, measured_heights=self.tag_heights_measured())
 
     def _fuse(self) -> None:
@@ -753,6 +763,24 @@ class App:
         log.info("New phone pairing code: %s", cfg.camera.mobile.pairing_code)
         return cfg.camera.mobile.pairing_code
 
+    def crop_to_field(self, camera: Optional[str] = None, margin: float = 0.08) -> List[float]:
+        """Crop that keeps the field plus a margin (fraction of the field's size in the image), from
+        the current homography. Raises ValueError when the field is not located in this camera."""
+        u = self.unit(camera)
+        snap = u.snapshot if u else None
+        if u is None or snap is None or snap.H is None or len(snap.bounds) < 3 or not u.full_size:
+            raise ValueError("the field is not located in this camera yet: it needs at least 4 boundary tags in view")
+        w, h = u.full_size
+        pts = apply_h(np.linalg.inv(snap.H), np.array(snap.bounds, dtype=np.float64))
+        x0, y0 = pts.min(axis=0)
+        x1, y1 = pts.max(axis=0)
+        mx, my = (x1 - x0) * margin, (y1 - y0) * margin
+        c = [max(0.0, (x0 - mx) / w), max(0.0, (y0 - my) / h), min(1.0, (x1 + mx) / w), min(1.0, (y1 + my) / h)]
+        c = [round(v, 4) for v in c]
+        if c[2] - c[0] < 0.05 or c[3] - c[1] < 0.05:
+            raise ValueError("the field looks too small in the image to crop to it")
+        return c
+
     def relock_homography(self) -> None:
         for u in self.units.values():
             u.tracker.relock()
@@ -800,19 +828,20 @@ class App:
         snap = WorldSnapshot(stamp=own.stamp, H=own.H, reprojection_error=own.reprojection_error, bounds=own.bounds,
                              detections=own.detections, fps=u.fps, robots=self.snapshot.robots)
         img = frame.copy()
+        sh = np.array(u.crop_offset, dtype=np.float64)  # full-image pixels -> shown (cropped) pixels
         world_ids = {t.id for t in self.cfg.world.tags}
         robot_ids = {r.tag_id: r.name for r in self.cfg.robots}
         thick = max(1, img.shape[1] // 600)
         for d in snap.detections:
             color = (0, 200, 0) if d.id in world_ids else (255, 140, 0) if d.id in robot_ids else (0, 0, 255)
-            cv2.polylines(img, [d.corners.astype(np.int32)], True, color, thick, cv2.LINE_AA)
-            c = d.center.astype(int)
+            cv2.polylines(img, [(d.corners - sh).astype(np.int32)], True, color, thick, cv2.LINE_AA)
+            c = (d.center - sh).astype(int)
             label = robot_ids.get(d.id, str(d.id))
             cv2.putText(img, label, (c[0] + 6, c[1] - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.45 * thick, color, thick, cv2.LINE_AA)
         if snap.H is not None:
             Hi = np.linalg.inv(snap.H)
             if len(snap.bounds) >= 3:
-                pts = apply_h(Hi, np.array(snap.bounds)).astype(np.int32)
+                pts = (apply_h(Hi, np.array(snap.bounds)) - sh).astype(np.int32)
                 cv2.polylines(img, [pts], True, (0, 220, 220), thick, cv2.LINE_AA)
             # logical grid (10 divisions)
             L = self.logical
@@ -820,18 +849,18 @@ class App:
                 for a, b in (((L.cfg.width * i / 10, 0), (L.cfg.width * i / 10, L.cfg.height)),
                              ((0, L.cfg.height * i / 10), (L.cfg.width, L.cfg.height * i / 10))):
                     pa, pb = L.point_to_physical(*a), L.point_to_physical(*b)
-                    q = apply_h(Hi, np.array([pa, pb])).astype(int)
+                    q = (apply_h(Hi, np.array([pa, pb])) - sh).astype(int)
                     cv2.line(img, tuple(q[0]), tuple(q[1]), (200, 200, 120), 1, cv2.LINE_AA)
             for name, o in snap.robots.items():
                 if not o.visible:
                     continue
                 L_arrow = 0.08
-                p = apply_h(Hi, np.array([[o.x, o.y], [o.x + L_arrow * math.cos(o.theta), o.y + L_arrow * math.sin(o.theta)]])).astype(int)
+                p = (apply_h(Hi, np.array([[o.x, o.y], [o.x + L_arrow * math.cos(o.theta), o.y + L_arrow * math.sin(o.theta)]])) - sh).astype(int)
                 cv2.arrowedLine(img, tuple(p[0]), tuple(p[1]), (255, 0, 255), thick + 1, cv2.LINE_AA, tipLength=0.3)
                 rt = self.manager.robots.get(name)
                 if rt and rt.request and rt.status == "active":
                     h = rt.request.heading
-                    q = apply_h(Hi, np.array([[o.x, o.y], [o.x + L_arrow * math.cos(h), o.y + L_arrow * math.sin(h)]])).astype(int)
+                    q = (apply_h(Hi, np.array([[o.x, o.y], [o.x + L_arrow * math.cos(h), o.y + L_arrow * math.sin(h)]])) - sh).astype(int)
                     cv2.arrowedLine(img, tuple(q[0]), tuple(q[1]), (0, 255, 255), thick, cv2.LINE_AA, tipLength=0.3)
         txt = (f"{u.name}  " if len(self.units) > 1 else "") + f"{snap.fps:4.1f} fps  H:{'ok' if snap.H is not None else '--'}"
         if snap.reprojection_error is not None:

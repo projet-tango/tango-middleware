@@ -364,7 +364,7 @@ class MobileHub:
         return {"type": "settings", "camera": cam.name, "width": cam.width, "height": cam.height, "fps": cam.fps,
                 "jpeg_quality": m.jpeg_quality, "lens": m.lens, "focus": m.focus,
                 "exposure_compensation": m.exposure_compensation, "torch": m.torch,
-                "max_exposure_ms": m.max_exposure_ms}
+                "max_exposure_ms": m.max_exposure_ms, "zoom": m.zoom}
 
     def _send(self, client: _Client, coro_factory) -> None:
         try:

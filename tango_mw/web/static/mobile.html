@@ -88,6 +88,7 @@ function applyTrackSettings() {
   if (caps.exposureCompensation && settings.exposure_compensation) {
     adv.exposureCompensation = Math.max(caps.exposureCompensation.min, Math.min(caps.exposureCompensation.max, settings.exposure_compensation));
   }
+  if (caps.zoom && settings.zoom) adv.zoom = Math.max(caps.zoom.min, Math.min(caps.zoom.max, settings.zoom));
   track.applyConstraints({ advanced: [adv] }).catch(() => {});
 }
 

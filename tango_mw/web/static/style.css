@@ -139,8 +139,8 @@ label { display: inline-flex; align-items: center; gap: 6px; }
 .estop span { position: relative; }
 
 /* ------------------------------------------------------------------ alerts and save bars */
-.alerts { display: grid; }
-.alert { display: flex; align-items: center; gap: 16px; padding: 8px 20px; border-bottom: 1px solid var(--hair); font-size: 14px; }
+.alerts { position: absolute; top: 54px; left: 14px; right: 14px; z-index: 4; display: grid; gap: 6px; justify-items: start; pointer-events: none; }
+.alert { display: flex; align-items: center; gap: 16px; max-width: 760px; padding: 8px 10px 8px 16px; border: 1px solid var(--hair); border-radius: 3px; font-size: 14px; background: var(--paper); box-shadow: 0 4px 14px rgba(20, 20, 20, .12); pointer-events: auto; }
 .alert p { margin: 0; flex: 1; }
 .alert.bad { background: var(--bad-fill); border-color: #EFC4BE; }
 .alert.bad p { font-weight: 500; }
@@ -154,7 +154,7 @@ label { display: inline-flex; align-items: center; gap: 6px; }
 /* ------------------------------------------------------------------ shell */
 .shell { flex: 1; display: grid; grid-template-columns: var(--rail) auto minmax(0, 1fr) var(--inspector); grid-template-rows: minmax(0, 1fr); min-height: 0; }
 .rail { grid-column: 1; } .drawer { grid-column: 2; } .stage { grid-column: 3; } .inspector { grid-column: 4; }
-.top, .alerts, .savebar, .events { flex: none; }
+.top, .savebar, .events { flex: none; }
 .rail { display: flex; flex-direction: column; gap: 2px; padding: 10px 6px; background: var(--bone); border-right: 1px solid var(--hair-soft); }
 .rail button { position: relative; flex-direction: column; height: 58px; gap: 5px; border: 0; background: transparent; color: var(--graphite); font-size: 12px; padding: 0; }
 .rail button:hover { background: rgba(20, 20, 20, .05); color: var(--ink); }
@@ -417,3 +417,7 @@ body[data-mode="present"] .sentence { font-family: var(--display); font-size: 20
   .stage > .pip { width: 112px; left: auto; right: 10px; top: 52px; bottom: auto; }
   .stage > .pip figcaption { display: none; }
 }
+/* alerts float over the scene: top under the layer bar, at the bottom on phones (the video thumbnail sits top right) */
+body[data-mode="present"] .alerts { top: 14px; }
+.stage.videobig .alerts { right: 330px; }
+@media (max-width: 640px) { .alerts { top: auto; bottom: 10px; left: 10px; right: 10px; } .alert { font-size: 13px; } }

@@ -205,6 +205,8 @@ function renderForms() {
   updateTagLinks();
   renderExtraCameras();
   renderCameraSelectors();
+  renderFraming();
+  renderSafetyQuick();
 }
 async function applyDraft(save) {
   try {
@@ -625,7 +627,7 @@ function renderCameraSelectors() {
     sel.innerHTML = "";
     names.forEach((n, i) => sel.append(h("option", { value: i === 0 ? "" : n, selected: (i === 0 ? "" : n) === previewCamera }, n)));
     sel.style.display = names.length > 1 ? "" : "none";
-    sel.onchange = () => { previewCamera = sel.value; renderCameraSelectors(); updateVideo(); };
+    sel.onchange = () => { previewCamera = sel.value; renderCameraSelectors(); updateVideo(); renderFraming(); };
   }
 }
 let camKey = "";
@@ -752,6 +754,91 @@ function renderPhoneControls() {
     sel("Lens", m.lens, [["back", "back"], ["front", "front"]], v => set(c => { c.mobile.lens = v; })),
     sel("Torch", m.torch, [[false, "off"], [true, "on"]], v => set(c => { c.mobile.torch = v; })),
     sel("JPEG", m.jpeg_quality, [[60, "60"], [80, "80"], [90, "90"]], v => set(c => { c.mobile.jpeg_quality = v; }), "Image compression: lower = less Wi-Fi bandwidth")));
+}
+
+// ---------------------------------------------------------------- framing: phone zoom and crop
+// Acts on the camera shown in the panel. Zoom makes the tags bigger in the image (phones only);
+// the crop keeps only the field: faster detection, a larger field in the video.
+async function patchCamera(name, mut) {
+  const cfg = clone(serverCfg), main = cfg.camera.name === name;
+  const c = main ? cfg.camera : cfg.cameras.find(x => x.name === name);
+  mut(c);
+  await api("PATCH", main ? "/api/config/camera?save=true" : "/api/config/cameras?save=true", main ? c : cfg.cameras);
+  cameraChanged(cfg);
+}
+// keep unapplied edits elsewhere in the forms: only the camera sections are refreshed
+function cameraChanged(cfg) {
+  serverCfg.camera = cfg.camera; serverCfg.cameras = cfg.cameras;
+  draft.camera = clone(cfg.camera); draft.cameras = clone(cfg.cameras);
+  renderSection("#form-camera", "camera", { openNested: false });
+  renderExtraCameras(); renderPhoneControls(); renderFraming();
+}
+async function setCrop(name, body) {
+  const r = await api("POST", `/api/cameras/${encodeURIComponent(name)}/crop`, body);
+  const cfg = clone(serverCfg), c = [cfg.camera, ...cfg.cameras].find(x => x.name === name);
+  c.crop = r.crop; cameraChanged(cfg);
+  return r;
+}
+function renderFraming() {
+  const box = $("#framing"); if (!box || !serverCfg) return;
+  const name = previewCamera || serverCfg.camera.name;
+  const cam = name === serverCfg.camera.name ? serverCfg.camera : serverCfg.cameras.find(c => c.name === name);
+  if (!cam) { box.innerHTML = ""; return; }
+  box.innerHTML = "";
+  const isPhone = (cam.source || "").trim().toLowerCase() === "mobile";
+  const run = async fn => { try { await fn(); } catch (e) { toast(e.message, true); } };
+  const crop = cam.crop;
+  const pct = v => Math.round(v * 100);
+  box.append(h("p", { class: "lead" }, crop
+    ? `Cropped to ${pct(crop[2] - crop[0])} % × ${pct(crop[3] - crop[1])} % of the image. Tags outside the crop are not seen.`
+    : "The whole image is used."));
+  const row = h("div", { class: "row quick" });
+  if (isPhone) {
+    const zoom = cam.mobile.zoom || 1;
+    const s = h("select", { "aria-label": "Phone zoom" }, [1, 1.5, 2, 3, 4].concat([1, 1.5, 2, 3, 4].includes(zoom) ? [] : [zoom])
+      .map(z => h("option", { value: z, selected: z === zoom }, `${z}×`)));
+    // a new zoom moves everything in the image: the old crop no longer frames the field
+    s.addEventListener("change", () => run(() => patchCamera(name, c => { c.mobile.zoom = +s.value; c.crop = null; })));
+    row.append(h("label", { class: "small", title: "Zoom in until the field fills the image: tags get more pixels and are read from further away" }, "Zoom ", s));
+  }
+  row.append(
+    h("button", { class: "ghost", title: "Keep the field and a small margin around it", onclick: () => run(async () => {
+      const r = await setCrop(name, { mode: "field" });
+      toast(`Cropped to the field (${pct(r.crop[2] - r.crop[0])} % × ${pct(r.crop[3] - r.crop[1])} % of the image).`);
+    }) }, "Crop to the field"),
+    crop ? h("button", { class: "ghost", onclick: () => run(async () => {
+      await setCrop(name, { mode: "none" });
+    }) }, "Use the whole image") : null);
+  box.append(row);
+  box.append(h("p", { class: "note" }, isPhone
+    ? "Zoom first, so the field fills most of the image, then crop. Changing the zoom removes the crop; crop again after moving the camera."
+    : "Crop again after moving the camera."));
+}
+
+// ---------------------------------------------------------------- safety stops (Robots panel)
+function renderSafetyQuick() {
+  const box = $("#safetyquick"); if (!box || !serverCfg) return;
+  const sf = serverCfg.safety;
+  box.innerHTML = "";
+  const field = (key, label, help, step) => {
+    const inp = h("input", { type: "number", min: 0, step, value: sf[key], "aria-label": label, style: "width: 6em" });
+    inp.addEventListener("change", async () => {
+      const v = parseFloat(inp.value);
+      if (!(v >= 0)) { inp.value = sf[key]; return; }
+      const next = { ...serverCfg.safety, [key]: v };
+      try {
+        await api("PATCH", "/api/config/safety?save=true", next);
+        serverCfg.safety = next; draft.safety = clone(next);
+        renderSection("#form-safety", "safety"); renderSafetyQuick(); toast(`${label} ${v} s.`);
+      }
+      catch (e) { toast(e.message, true); inp.value = sf[key]; }
+    });
+    return h("div", { class: "field" }, h("label", {}, label, h("small", {}, help)), h("span", {}, inp, " s"));
+  };
+  box.append(
+    field("request_timeout", "Stop when GAMA is silent for", "No command from GAMA for this long: the robot's motors stop. 0 = never (the robot keeps its last command).", 0.1),
+    field("tag_lost_timeout", "Stop when the tag is lost for", "The camera has not seen the robot's tag for this long: it stops until seen again.", 0.1),
+    h("p", { class: "note" }, "Applied and saved at once. The robot itself also stops on its own when the middleware sends nothing (its own 'watchdog', set on the robot)."));
 }
 
 // ---------------------------------------------------------------- printable tags

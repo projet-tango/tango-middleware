@@ -76,3 +76,30 @@ To run again: stop the experiment, reload it: the placement starts over.
   `{"robot": "robot2", "goto": {"x": 50, "y": 50, "heading": 0}}`.
 - Use other robots: change their names in `robot_names`, their tags and outputs in the middleware.
 - See [Talking to the middleware](reference.md) for every message and topic.
+
+## A second model: a tango for two robots
+
+[tango_couple.gaml](gama/tango_couple.gaml) drives two robots as one couple. Run its **couple**
+experiment, with `robot1` as the leader and `robot2` as the follower (both can be changed in the
+parameters).
+
+- **The couple is one object.** It has a centre that travels round the floor counter-clockwise (the
+  *ronda*), an orientation, and a distance between the partners. A choreography, a list of figures
+  with their durations, says how the couple moves:
+  - *caminata*: the couple walks along the ronda;
+  - *giro*: the partners turn around each other;
+  - *ocho*: the follower draws a figure of eight while the leader marks time;
+  - *pausa*: both partners stand still.
+- **Each robot follows its own target.** GAMA computes where each partner should be at every moment
+  (the ring drawn on the floor) and steers each robot there. The command is the target's own motion
+  plus a pull towards it.
+- **A shared beat keeps them together.** The choreography's clock only runs while both robots are
+  close to their targets. If one lags (weaker wheels, a lost tag), the music slows down or waits,
+  and *(the music waits)* shows on the floor.
+- **A minimum distance is kept.** A robot closer than `min_gap` to its partner never moves towards
+  it, and steps back a little.
+
+This is leader–follower formation control: a shared reference, one place per robot, a common clock,
+and a distance never crossed. The same ingredients serve robots driving in convoy or carrying an
+object together. To change the dance, edit the three lists `figures`, `durations` and `amounts` at
+the top of the model.
