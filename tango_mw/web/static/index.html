@@ -38,7 +38,6 @@
   </button>
 </header>
 
-<div id="alerts" class="alerts" aria-live="assertive"></div>
 <div id="savebar" class="savebar hidden" role="region" aria-label="Unapplied changes">
   <span>You have changes that are not applied yet.</span>
   <button id="revert" class="ghost">Discard</button>
@@ -135,6 +134,8 @@
       <section class="panel" id="panel-robots" data-title="Robots">
         <div class="row"><button id="addrobot">Add a robot</button></div>
         <div id="robotcards"></div>
+        <h3>Safety stops</h3>
+        <div id="safetyquick"></div>
       </section>
 
       <!-- ===================================================== calibration -->
@@ -159,6 +160,8 @@
         <div class="row"><select class="camsel" title="Camera shown" aria-label="Camera shown"></select></div>
         <h3>Image quality</h3>
         <div class="tablewrap"><table class="checks" data-checks></table></div>
+        <h3>Framing</h3>
+        <div id="framing"></div>
         <h3>Phone as camera</h3>
         <div id="phonecontrols"></div><div id="mobilebox"></div>
         <h3>Cameras</h3>
@@ -219,6 +222,8 @@
       <button class="layer" data-layer="grid" aria-pressed="true">GAMA grid</button>
       <span class="hint" id="hint" hidden></span>
     </div>
+    <!-- over the scene, not above it: a robot lost or found never resizes the plan -->
+    <div id="alerts" class="alerts" aria-live="assertive"></div>
     <div class="plan-wrap" id="planwrap">
       <svg id="plan" class="plan" role="img" aria-label="Top view of the field and robots"></svg>
       <p id="planempty" class="planempty" hidden></p>

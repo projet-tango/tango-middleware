@@ -32,6 +32,15 @@
         ],
         "createdAt": "2026-12-09T19:52:25.172Z",
         "reason": "brand commitment: TANGO bone ground (#F3EFE6) from the site's ink/bone tokens; the direction contract names it"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "tango_mw/web/static/index.html"
+        ],
+        "createdAt": "2026-12-10T16:06:29.439Z",
+        "reason": "brand commitment: TANGO bone ground (#F3EFE6), same exception as style.css"
       }
     ]
   }

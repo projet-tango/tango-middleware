@@ -137,7 +137,9 @@ Any phone can be the camera: an **Android app** ([tango-camera-mobile](https://g
 
 **Locked screen**: the Android app keeps streaming with the screen off or locked (foreground service), which saves most of the battery. A browser page stops the camera when the screen locks: on an iPhone keep the page in front, plugged in.
 
-Pairing happens once: the code is saved in the YAML file and on the phone. Afterwards the phone reconnects on its own (Wi-Fi drop, middleware restart, phone reboot with the Android app) within a few seconds. Camera settings (`camera.width/height/fps` and `camera.mobile.*`: lens, JPEG quality, focus, exposure compensation, torch) are pushed live to the phone.
+Pairing happens once: the code is saved in the YAML file and on the phone. Afterwards the phone reconnects on its own (Wi-Fi drop, middleware restart, phone reboot with the Android app) within a few seconds. Camera settings (`camera.width/height/fps` and `camera.mobile.*`: lens, JPEG quality, focus, exposure compensation, torch, zoom) are pushed live to the phone.
+
+**Framing** (*Camera* panel): on a phone, **zoom** in until the field fills most of the image: tags get more pixels and are read from further away. Then **Crop to the field** keeps only the field and a small margin (`camera.crop`, works with any camera): detection is faster and the video shows the field larger. The crop only cuts the image: positions are computed in full-image pixels, so the field mapping and intrinsics do not change. Tags outside the crop are not seen: crop again after moving the camera (changing the zoom removes the crop).
 
 The phone receiver is separate from the web interface, which can therefore stay on `127.0.0.1`:
 
@@ -203,7 +205,7 @@ By default `logical.requests_in_logical: true`: speed is in GAMA units per secon
 - `{"robot": "robot1", "goto": {"x": 50, "y": 50, "heading": 90}}` drives the robot to a point (heading optional) with its calibration, then stops; `"goto": null` cancels. No need to resend it. A go-to has priority over speed requests for that robot.
 - `{"place": "home"}` or `{"place": {"robot1": {"x": .., "y": ..}, ...}}` places several robots **one after the other**, so nobody has to put them at exact spots by hand before a run (`home` = each robot's configured home position, settable with *Use current position* in its card, or the *Place robots at home* button). Progress is in the robot state: `goal.status` = `queued`, `moving`, `turning`, `waiting`, `arrived`, `failed` or `cancelled`. Settings: `goto.*` (speed, tolerances, clearance to other robots, timeout).
 - Any extra field (for example `goal_x`) is passed as is to the controller in `request.extra`.
-- A request stays valid for `safety.request_timeout` seconds. GAMA must therefore resend it every cycle, otherwise the robot stops.
+- A request stays valid for `safety.request_timeout` seconds. GAMA must therefore resend it every cycle, otherwise the robot stops. Set it in the *Robots* panel (*Safety stops*), applied and saved at once; 0 = never.
 
 ### Published state (excerpt)
 

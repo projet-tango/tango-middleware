@@ -57,6 +57,8 @@ class MobileCameraConfig(_Model):
         None, gt=0, le=1000,
         description="Cap the exposure time (ms) to limit motion blur; the phone raises the ISO instead. "
                     "Empty = phone auto-exposure. Under mains lighting prefer 10 or 20 (50 Hz) / 8.3 or 16.7 (60 Hz) to avoid flicker")
+    zoom: float = Field(1.0, ge=1.0, le=10.0, description="Phone camera zoom (1 = widest). Clamped to what the lens offers; "
+                                                        "zooming in makes the tags larger in the image (more pixels per tag)")
     stale_after: float = Field(3.0, gt=0, description="A phone that has sent no frame for (s) can be replaced by another one")
 
 
@@ -76,10 +78,25 @@ class CameraConfig(_Model):
     autofocus: Optional[bool] = None
     rotate: Literal[0, 90, 180, 270] = 0
     flip: Literal["none", "horizontal", "vertical", "both"] = "none"
+    crop: Optional[List[float]] = Field(
+        None, description="Keep only this part of the image: [left, top, right, bottom] as fractions of the width and height "
+                          "(after rotate/flip), e.g. [0.1, 0, 0.9, 1]. Empty = whole image. Tags outside are not seen")
     camera_matrix: Optional[List[List[float]]] = Field(None, description="3x3 intrinsics (optional, to correct lens distortion)")
     dist_coeffs: Optional[List[float]] = None
     synthetic: SyntheticConfig = SyntheticConfig()
     mobile: MobileCameraConfig = MobileCameraConfig()
+
+    @field_validator("crop")
+    @classmethod
+    def _crop_ok(cls, v):
+        if v is None:
+            return v
+        if len(v) != 4:
+            raise ValueError("crop needs 4 values: left, top, right, bottom")
+        l, t, r, b = (float(x) for x in v)
+        if not (0.0 <= l < r <= 1.0 and 0.0 <= t < b <= 1.0) or r - l < 0.05 or b - t < 0.05:
+            raise ValueError("crop: fractions between 0 and 1, left < right, top < bottom, at least 5 % wide and high")
+        return [l, t, r, b]
 
     @property
     def is_mobile(self) -> bool:
@@ -261,6 +278,9 @@ class GotoConfig(_Model):
 class SafetyConfig(_Model):
     request_timeout: float = Field(1.0, description="Stop when no GAMA request for (s), 0 = never")
     tag_lost_timeout: float = Field(0.5, description="Stop when the robot tag has been lost for (s)")
+    min_distance: float = Field(
+        0.15, ge=0, description="A robot driven by GAMA never moves towards another robot closer than this (m, centre to centre); "
+                                "it may still turn or move away. 0 = off")
     stop_out_of_bounds: bool = True
     bounds_margin: float = Field(0.0, description="Margin (m) around the area (negative = inside)")
 

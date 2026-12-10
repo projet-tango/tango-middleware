@@ -17,9 +17,9 @@
   #state { font-weight: 600; } #state.ok { color: #3ccb7f; } #state.bad { color: #f06464; } #state.warn { color: #e6a23c; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   button, input { font: inherit; border-radius: 8px; border: 1px solid #5b8ff9; padding: 10px 14px; }
-  button { background: #5b8ff9; color: #fff; } button.ghost { background: transparent; color: #9db8ff; }
+  button { background: #2f6fe4; color: #fff; } button.ghost { background: transparent; color: #9db8ff; }
   input { background: #111; color: #eee; width: 9em; letter-spacing: .2em; text-align: center; }
-  #dim { position: fixed; inset: 0; background: #000; display: none; align-items: flex-end; justify-content: center; padding-bottom: 30px; color: #444; font-size: 13px; }
+  #dim { position: fixed; inset: 0; background: #000; display: none; align-items: flex-end; justify-content: center; padding-bottom: 30px; color: #777; font-size: 13px; }
   #dim.on { display: flex; }
   .small { font-size: 12px; color: #aaa; }
 </style>
@@ -88,6 +88,7 @@ function applyTrackSettings() {
   if (caps.exposureCompensation && settings.exposure_compensation) {
     adv.exposureCompensation = Math.max(caps.exposureCompensation.min, Math.min(caps.exposureCompensation.max, settings.exposure_compensation));
   }
+  if (caps.zoom && settings.zoom) adv.zoom = Math.max(caps.zoom.min, Math.min(caps.zoom.max, settings.zoom));
   track.applyConstraints({ advanced: [adv] }).catch(() => {});
 }
 

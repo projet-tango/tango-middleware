@@ -40,6 +40,7 @@ convention). Add `"frame": "physical"` to a request to use metres, m/s and radia
 | `{"robot": "r1", "speed": 5, "heading": 90}` | drive at 5 units/s towards 90°. Must be resent every cycle (valid `safety.request_timeout` = 1 s) |
 | `{"requests": [{"robot": "r1", ...}, {"robot": "r2", ...}]}` | several robots at once |
 | `{"r1": {"speed": 5, "heading": 0}, "r2": {...}}` | same, shorter |
+| `{"robot": "r1", "linear": 0.1, "angular": 0.5}` | velocity request, always physical: 0.1 m/s forward while turning at 0.5 rad/s counter-clockwise. The middleware corrects the turn with the camera heading. Same timeout |
 | `{"robot": "r1", "stop": true}` | stop now (also cancels a go-to) |
 | `{"robot": "r1", "goto": {"x": 50, "y": 50, "heading": 0}}` | drive to a point (heading optional), then stop. No need to resend |
 | `{"robot": "r1", "goto": [50, 50]}` | same, short form |
@@ -84,6 +85,7 @@ measured tag height). Video per camera: `/api/stream.mjpg?camera=<name>`, `/api/
 | `/tango/world/state` | `std_msgs/String` | full JSON: homographies, field outline, robots |
 | `/tango/robots/<name>/pose` | `geometry_msgs/PoseStamped` | physical pose (frame `tango_world`) |
 | `/tango/robots/<name>/request` | `std_msgs/Float64MultiArray` | `[speed, heading]`, alternative to JSON |
+| `/tango/robots/<name>/cmd_vel` | `geometry_msgs/Twist` | velocity command (`linear.x` m/s, `angular.z` rad/s ccw), e.g. from GAMA's `ros_moving` skill; the middleware turns it into wheel commands, with calibration and safety |
 | `/tango/status` | `std_msgs/String` | middleware health, 1 Hz (camera, homography, setup checks, estop) |
 | `/tango/estop` | `std_msgs/Bool` | `true` = emergency stop, `false` = release |
 | `/<robot>/cmd_vel` | `geometry_msgs/Twist` (configurable) | commands sent to the robots |

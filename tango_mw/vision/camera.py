@@ -114,6 +114,31 @@ def postprocess(frame: np.ndarray, cfg: CameraConfig) -> np.ndarray:
     return frame
 
 
+def crop_box(size: Tuple[int, int], crop: Optional[List[float]]) -> Optional[Tuple[int, int, int, int]]:
+    """Pixel box (x0, y0, x1, y1) of a fractional crop in an image of (width, height); None = no crop."""
+    if not crop:
+        return None
+    w, h = size
+    x0, y0 = int(round(crop[0] * w)), int(round(crop[1] * h))
+    x1, y1 = int(round(crop[2] * w)), int(round(crop[3] * h))
+    x0, y0 = max(0, min(x0, w - 2)), max(0, min(y0, h - 2))
+    x1, y1 = max(x0 + 2, min(x1, w)), max(y0 + 2, min(y1, h))
+    if (x0, y0, x1, y1) == (0, 0, w, h):
+        return None
+    return x0, y0, x1, y1
+
+
+def apply_crop(frame: np.ndarray, crop: Optional[List[float]]) -> Tuple[np.ndarray, Tuple[int, int]]:
+    """Cut the frame to the crop; returns the view and its (x, y) offset in the full frame.
+    Detections made in the view are shifted back by that offset, so every pixel coordinate
+    downstream (homography, camera pose, intrinsics) stays in the full image."""
+    box = crop_box((frame.shape[1], frame.shape[0]), crop)
+    if box is None:
+        return frame, (0, 0)
+    x0, y0, x1, y1 = box
+    return frame[y0:y1, x0:x1], (x0, y0)
+
+
 def probe_cameras(max_index: int = 6) -> List[dict]:
     """List local camera indices that can be opened."""
     found = []

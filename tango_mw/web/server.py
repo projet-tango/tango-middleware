@@ -134,6 +134,33 @@ def create_web_app(app: App) -> FastAPI:
 
         return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=frame")
 
+    @api.post("/api/cameras/{name}/crop")
+    def set_crop(name: str, data: Dict[str, Any] = Body(...)):
+        """{"mode": "field", "margin"?: 0.08} crops to the located field, {"mode": "none"} removes the
+        crop, {"crop": [l, t, r, b]} sets it. Applied at once and saved."""
+        cur = app.cfg.model_dump(mode="json")
+        cams = [cur["camera"], *cur["cameras"]]
+        target = next((c for c in cams if c["name"] == name), None)
+        if target is None:
+            raise HTTPException(404, f"unknown camera: {name}")
+        mode = data.get("mode")
+        try:
+            if mode == "field":
+                target["crop"] = app.crop_to_field(name, float(data.get("margin", 0.08)))
+            elif mode == "none":
+                target["crop"] = None
+            else:
+                target["crop"] = data.get("crop")
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        try:
+            cfg = AppConfig.model_validate(cur)
+        except ValidationError as exc:
+            _bad(exc)
+        app.apply_config(cfg)
+        app.save()
+        return {"ok": True, "crop": target["crop"]}
+
     @api.get("/api/cameras")
     def cameras():
         return probe_cameras()
