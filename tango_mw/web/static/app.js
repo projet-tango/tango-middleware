@@ -72,7 +72,7 @@ const BASIC = {
   world: ["tags", "homography_mode"],
   logical: ["width", "height", "origin", "heading_unit"],
   ros: ["bus", "domain_id", "namespace"],
-  safety: ["request_timeout", "tag_lost_timeout", "stop_out_of_bounds"],
+  safety: ["request_timeout", "tag_lost_timeout", "min_distance", "stop_out_of_bounds"],
   goto: ["speed_fraction", "clearance", "timeout"],
   plugins: ["dirs", "auto_reload"],
   web: ["host", "port", "allow_code_edit"],
@@ -820,7 +820,7 @@ function renderSafetyQuick() {
   const box = $("#safetyquick"); if (!box || !serverCfg) return;
   const sf = serverCfg.safety;
   box.innerHTML = "";
-  const field = (key, label, help, step) => {
+  const field = (key, label, help, step, unit = "s") => {
     const inp = h("input", { type: "number", min: 0, step, value: sf[key], "aria-label": label, style: "width: 6em" });
     inp.addEventListener("change", async () => {
       const v = parseFloat(inp.value);
@@ -829,15 +829,16 @@ function renderSafetyQuick() {
       try {
         await api("PATCH", "/api/config/safety?save=true", next);
         serverCfg.safety = next; draft.safety = clone(next);
-        renderSection("#form-safety", "safety"); renderSafetyQuick(); toast(`${label} ${v} s.`);
+        renderSection("#form-safety", "safety"); renderSafetyQuick(); toast(`${label} ${v} ${unit}.`);
       }
       catch (e) { toast(e.message, true); inp.value = sf[key]; }
     });
-    return h("div", { class: "field" }, h("label", {}, label, h("small", {}, help)), h("span", {}, inp, " s"));
+    return h("div", { class: "field" }, h("label", {}, label, h("small", {}, help)), h("span", {}, inp, " " + unit));
   };
   box.append(
     field("request_timeout", "Stop when GAMA is silent for", "No command from GAMA for this long: the robot's motors stop. 0 = never (the robot keeps its last command).", 0.1),
     field("tag_lost_timeout", "Stop when the tag is lost for", "The camera has not seen the robot's tag for this long: it stops until seen again.", 0.1),
+    field("min_distance", "Keep robots apart by", "Centre to centre. A robot never drives towards another one closer than this; it can still turn or back away. 0 = off.", 0.01, "m"),
     h("p", { class: "note" }, "Applied and saved at once. The robot itself also stops on its own when the middleware sends nothing (its own 'watchdog', set on the robot)."));
 }
 

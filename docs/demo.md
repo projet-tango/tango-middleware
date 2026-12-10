@@ -77,29 +77,35 @@ To run again: stop the experiment, reload it: the placement starts over.
 - Use other robots: change their names in `robot_names`, their tags and outputs in the middleware.
 - See [Talking to the middleware](reference.md) for every message and topic.
 
-## A second model: a tango for two robots
+## A second model: a choreography for two robots
 
-[tango_couple.gaml](gama/tango_couple.gaml) drives two robots as one couple. Run its **couple**
-experiment, with `robot1` as the leader and `robot2` as the follower (both can be changed in the
-parameters).
+[choregraphie.gaml](gama/choregraphie.gaml) makes two robots dance a tango together. Run its
+**choregraphie** experiment, with `robot1` as the leader and `robot2` as the follower (both can be
+changed in the parameters). It needs the [ROS 2 plugin for GAMA](https://github.com/projet-tango/gama.plugin.ros).
 
-- **The couple is one object.** It has a centre that travels round the floor counter-clockwise (the
-  *ronda*), an orientation, and a distance between the partners. A choreography, a list of figures
-  with their durations, says how the couple moves:
+- **GAMA writes the choreography.** The couple is one object: a centre that travels round the floor
+  counter-clockwise (the *ronda*), an orientation, and a distance between the partners. A list of
+  figures with their durations says how the couple moves:
   - *caminata*: the couple walks along the ronda;
   - *giro*: the partners turn around each other;
   - *ocho*: the follower draws a figure of eight while the leader marks time;
   - *pausa*: both partners stand still.
-- **Each robot follows its own target.** GAMA computes where each partner should be at every moment
-  (the ring drawn on the floor) and steers each robot there. The command is the target's own motion
-  plus a pull towards it.
+- **Each robot is an agent of the `ros_moving` skill.** Every step, `goto` aims it at its place. The
+  skill reads the robot's pose from the middleware (`/tango/robots/<name>/pose`) and sends a velocity
+  command back (`/tango/robots/<name>/cmd_vel`). No steering is written in the model.
+- **The middleware does the exact control.** It turns each velocity command into wheel commands with
+  the robot's calibration, checks with the camera that the robot really turns by what was asked, and
+  stops a robot that GAMA no longer drives, whose tag is lost, or that leaves the field.
+- **The middleware keeps the robots apart.** A robot never drives towards another one closer than
+  *Keep robots apart by* (Robots panel, *Safety stops*; `safety.min_distance`, 0.15 m by default). It
+  can still turn or back away.
 - **A shared beat keeps them together.** The choreography's clock only runs while both robots are
-  close to their targets. If one lags (weaker wheels, a lost tag), the music slows down or waits,
-  and *(the music waits)* shows on the floor.
-- **A minimum distance is kept.** A robot closer than `min_gap` to its partner never moves towards
-  it, and steps back a little.
+  close to their places. If one lags (weaker wheels, a lost tag), the music slows down or waits, and
+  *(the music waits)* shows on the floor.
 
-This is leader–follower formation control: a shared reference, one place per robot, a common clock,
-and a distance never crossed. The same ingredients serve robots driving in convoy or carrying an
-object together. To change the dance, edit the three lists `figures`, `durations` and `amounts` at
-the top of the model.
+At start-up the model reads the field's size from `/tango/world/state`, places the GAMA world on the
+middleware's frame (`ros_world_frame`), and asks the middleware to bring both robots to their marks.
+
+This is leader–follower formation control: a shared reference, one place per robot, a common clock.
+The same scheme serves robots driving in convoy or carrying an object together. To change the dance,
+edit the three lists `figures`, `durations` and `amounts` at the top of the model.

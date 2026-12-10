@@ -9,15 +9,18 @@ import traceback
 from typing import Any, Callable, Dict, List, Optional
 
 from ..config import AppConfig, RobotConfig
-from ..frames import point_in_polygon
+from ..frames import point_in_polygon, wrap_angle
 from ..vision.tracker import RobotObservation, WorldSnapshot
-from .base import Controller, Request, RobotState
+from .base import BodyCommand, Controller, Request, RobotState
 from .calibration import CalibrationJob
 from .goal import Goal, drive_to
 from .registry import ControllerRegistry
 from .robot_model import RobotModel, raw_stop
 
 log = logging.getLogger(__name__)
+
+# velocity requests: how hard the measured heading is pulled back to where the asked turn rate leads (1/s)
+TURN_TRACKING_GAIN = 2.0
 
 
 class RobotRuntime:
@@ -36,6 +39,7 @@ class RobotRuntime:
         self.last_compute = 0.0
         self.active = False  # was driving at the previous step
         self.goal: Optional[Goal] = None  # go-to-position, has priority over GAMA speed requests
+        self.turn_ref: Optional[float] = None  # velocity requests: heading the asked turn rate leads to
 
 
 def _light(job: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -293,33 +297,71 @@ class ControlManager:
             return self._stop(rt, "tag lost")
         if snap.H is None:
             return self._stop(rt, "no homography")
+        velocity = req.turn_rate is not None
         if safety.stop_out_of_bounds and not inside:
             # only allow requests heading back towards the inside of the arena
             cx = sum(p[0] for p in snap.bounds) / len(snap.bounds)
             cy = sum(p[1] for p in snap.bounds) / len(snap.bounds)
-            if math.cos(req.heading) * (cx - obs.x) + math.sin(req.heading) * (cy - obs.y) <= 0 or req.speed < 0:
+            going = obs.theta if velocity else req.heading
+            if math.cos(going) * (cx - obs.x) + math.sin(going) * (cy - obs.y) <= 0 or req.speed < 0:
                 return self._stop(rt, "out of bounds")
 
-        self._ensure_controller(rt)
-        if rt.controller is None:
-            return self._stop(rt, "controller error")
         if not rt.active:
-            rt.controller.reset()
             rt.last_compute = now
+            rt.turn_ref = None
         dt = max(1e-3, min(0.5, now - rt.last_compute))
         rt.last_compute = now
-        state = RobotState(name=rt.cfg.name, x=obs.x, y=obs.y, theta=obs.theta, vx=obs.vx, vy=obs.vy,
-                           omega=obs.omega, visible=obs.visible, age=age, stamp=obs.last_seen)
-        try:
-            body = rt.controller.compute(state, req, dt)
-        except Exception:
-            rt.controller_error = traceback.format_exc(limit=4)
-            log.error("Controller %s (%s) raised an exception:\n%s", rt.cfg.controller, rt.cfg.name, rt.controller_error)
-            rt.controller = None
-            return self._stop(rt, "controller error")
+        if velocity:
+            body = self._follow_turn_rate(rt, req, obs, dt)
+        else:
+            rt.turn_ref = None
+            self._ensure_controller(rt)
+            if rt.controller is None:
+                return self._stop(rt, "controller error")
+            if not rt.active:
+                rt.controller.reset()
+            state = RobotState(name=rt.cfg.name, x=obs.x, y=obs.y, theta=obs.theta, vx=obs.vx, vy=obs.vy,
+                               omega=obs.omega, visible=obs.visible, age=age, stamp=obs.last_seen)
+            try:
+                body = rt.controller.compute(state, req, dt)
+            except Exception:
+                rt.controller_error = traceback.format_exc(limit=4)
+                log.error("Controller %s (%s) raised an exception:\n%s", rt.cfg.controller, rt.cfg.name, rt.controller_error)
+                rt.controller = None
+                return self._stop(rt, "controller error")
         rt.active = True
         rt.status = "active"
+        other = self._too_close_ahead(rt.cfg.name, obs, body.linear, snap)
+        if other:
+            body.linear = 0.0  # may still turn, or back away
+            rt.status = f"keeping its distance from {other}"
         return rt.model.to_raw(body)
+
+    def _follow_turn_rate(self, rt: RobotRuntime, req: Request, obs: RobotObservation, dt: float) -> BodyCommand:
+        """Velocity request: the asked speed, and the asked turn rate corrected with the camera heading, so
+        that the robot really turns by what was asked (calibration errors, a slipping wheel)."""
+        if rt.turn_ref is None or not obs.visible:
+            rt.turn_ref = obs.theta
+        rt.turn_ref = wrap_angle(rt.turn_ref + req.turn_rate * dt)
+        err = wrap_angle(rt.turn_ref - obs.theta)
+        if abs(err) > 0.6:  # too far behind (blocked, picked up): follow from where it is
+            rt.turn_ref, err = obs.theta, 0.0
+        return BodyCommand(linear=req.speed, angular=req.turn_rate + TURN_TRACKING_GAIN * err)
+
+    def _too_close_ahead(self, name: str, obs: RobotObservation, linear: float, snap: WorldSnapshot) -> Optional[str]:
+        """Another robot closer than safety.min_distance, within 60 degrees of the way this one is going."""
+        d_min = self.cfg.safety.min_distance
+        if d_min <= 0 or abs(linear) < 1e-6:
+            return None
+        way = obs.theta if linear > 0 else obs.theta + math.pi
+        for other, o in snap.robots.items():
+            if other == name or not o.ever_seen:
+                continue
+            dx, dy = o.x - obs.x, o.y - obs.y
+            d = math.hypot(dx, dy)
+            if d < d_min and math.cos(way) * dx + math.sin(way) * dy > 0.5 * d:
+                return other
+        return None
 
     # ------------------------------------------------------------------ status
     def describe(self) -> Dict[str, Any]:

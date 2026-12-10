@@ -108,6 +108,9 @@ class Request:
     stamp: float = 0.0
     stop: bool = False
     extra: Dict[str, Any] = field(default_factory=dict)  # any additional JSON fields
+    # velocity request (ROS cmd_vel, JSON "linear"/"angular"): drive at 'speed' while turning at this
+    # rate (rad/s, ccw) instead of steering towards 'heading'
+    turn_rate: Optional[float] = None
 
     def heading_error(self, theta: float) -> float:
         return wrap_angle(self.heading - theta)

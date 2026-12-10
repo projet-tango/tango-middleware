@@ -132,6 +132,10 @@ class Ros2Bus(Bus):
                             "req": self.node.create_subscription(
                                 M["Float64MultiArray"], ns_topic(ns, f"robots/{r.name}/request"),
                                 lambda m, name=r.name: self._on_robot_request(name, m), q),
+                            # velocity commands, e.g. from GAMA's ros_moving skill; the middleware does the control
+                            "cmd": self.node.create_subscription(
+                                M["Twist"], ns_topic(ns, f"robots/{r.name}/cmd_vel"),
+                                lambda m, name=r.name: self._on_robot_cmd_vel(name, m), q),
                         }
                     topic = output_topic(r)
                     cur = self._out_pubs.get(r.name)
@@ -149,6 +153,10 @@ class Ros2Bus(Bus):
         d = list(msg.data)
         if len(d) >= 2 and self.on_request:
             self.on_request(name, {"speed": d[0], "heading": d[1]}, "ros")
+
+    def _on_robot_cmd_vel(self, name: str, msg) -> None:
+        if self.on_request:
+            self.on_request(name, {"linear": float(msg.linear.x), "angular": float(msg.angular.z)}, "ros")
 
     # ------------------------------------------------------------------ publish
     def _stamp(self):

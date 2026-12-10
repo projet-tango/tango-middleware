@@ -397,6 +397,16 @@ class App:
             if "goto" in fields:
                 return self.goto(robot, fields["goto"], frame, source)
             stop = bool(fields.get("stop", False))
+            if "linear" in fields or "angular" in fields:
+                # velocity request, always physical: m/s forward, rad/s counter-clockwise (ROS cmd_vel)
+                obs = self.snapshot.robots.get(robot)
+                extra = {k: v for k, v in fields.items() if k not in ("robot", "linear", "angular", "stop", "frame")}
+                req = Request(speed=float(fields.get("linear", 0.0)), heading=obs.theta if obs else 0.0,
+                              turn_rate=float(fields.get("angular", 0.0)), stamp=now, stop=stop, extra=extra)
+                ok = self.manager.set_request(robot, req, source)
+                if ok:
+                    self.last_request_time = now
+                return ok
             speed = float(fields.get("speed", 0.0))
             heading = fields.get("heading")
             prev = self.manager.robots.get(robot)

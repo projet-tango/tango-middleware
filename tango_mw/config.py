@@ -278,6 +278,9 @@ class GotoConfig(_Model):
 class SafetyConfig(_Model):
     request_timeout: float = Field(1.0, description="Stop when no GAMA request for (s), 0 = never")
     tag_lost_timeout: float = Field(0.5, description="Stop when the robot tag has been lost for (s)")
+    min_distance: float = Field(
+        0.15, ge=0, description="A robot driven by GAMA never moves towards another robot closer than this (m, centre to centre); "
+                                "it may still turn or move away. 0 = off")
     stop_out_of_bounds: bool = True
     bounds_margin: float = Field(0.0, description="Margin (m) around the area (negative = inside)")
 

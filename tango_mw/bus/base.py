@@ -72,6 +72,8 @@ def topic_map(cfg: AppConfig) -> List[Dict[str, str]]:
             rows.append({"topic": ns_topic(ns, f"robots/{r.name}/pose"), "type": "geometry_msgs/PoseStamped", "dir": "pub", "doc": f"Physical pose of {r.name}"})
             rows.append({"topic": ns_topic(ns, f"robots/{r.name}/state"), "type": "std_msgs/String", "dir": "pub", "doc": f"JSON state of {r.name}"})
             rows.append({"topic": ns_topic(ns, f"robots/{r.name}/request"), "type": "std_msgs/Float64MultiArray", "dir": "sub", "doc": "[speed, heading]"})
+            rows.append({"topic": ns_topic(ns, f"robots/{r.name}/cmd_vel"), "type": "geometry_msgs/Twist", "dir": "sub",
+                         "doc": "velocity command (linear.x m/s, angular.z rad/s), e.g. GAMA's ros_moving skill"})
         t = {"twist": "geometry_msgs/Twist", "wheels": "std_msgs/Float64MultiArray", "json": "std_msgs/String"}[r.output.type]
         rows.append({"topic": output_topic(r), "type": t, "dir": "pub", "doc": f"Commands for {r.name} ({r.output.type})"})
     return rows
