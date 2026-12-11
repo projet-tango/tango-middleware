@@ -1120,7 +1120,7 @@ class App:
         frame, own = u.frame, u.snapshot
         # this camera's tags and homography; the robots as fused from every camera
         snap = WorldSnapshot(stamp=own.stamp, H=own.H, reprojection_error=own.reprojection_error, bounds=own.bounds,
-                             detections=own.detections, fps=u.fps, robots=self.snapshot.robots)
+                             detections=own.detections, held=own.held, fps=u.fps, robots=self.snapshot.robots)
         img = frame.copy()
         sh = np.array(u.crop_offset, dtype=np.float64)  # full-image pixels -> shown (cropped) pixels
         world_ids = {t.id for t in self.cfg.world.tags}
@@ -1132,6 +1132,13 @@ class App:
             c = (d.center - sh).astype(int)
             label = robot_ids.get(d.id, str(d.id))
             cv2.putText(img, label, (c[0] + 6, c[1] - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.45 * thick, color, thick, cv2.LINE_AA)
+        for d in snap.held:  # boundary tags not decoded in this frame, kept at their last place: dashed
+            pts = (d.corners - sh)
+            for k in range(4):
+                p0, p1 = pts[k], pts[(k + 1) % 4]
+                for f in np.arange(0.0, 1.0, 0.25):
+                    q0, q1 = p0 + (p1 - p0) * f, p0 + (p1 - p0) * min(1.0, f + 0.125)
+                    cv2.line(img, tuple(int(v) for v in q0), tuple(int(v) for v in q1), (0, 200, 0), thick, cv2.LINE_AA)
         if snap.H is not None:
             Hi = np.linalg.inv(snap.H)
             if len(snap.bounds) >= 3:

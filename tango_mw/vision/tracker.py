@@ -72,6 +72,7 @@ class WorldSnapshot:
     bounds: List[Tuple[float, float]] = field(default_factory=list)
     robots: Dict[str, RobotObservation] = field(default_factory=dict)
     detections: List[TagDetection] = field(default_factory=list)
+    held: List[TagDetection] = field(default_factory=list)  # boundary tags missed in this frame, kept from memory
     unknown_tags: List[int] = field(default_factory=list)
     fps: float = 0.0
     image_size: Tuple[int, int] = (0, 0)
@@ -102,6 +103,10 @@ class Tracker:
         # with them, the corners of 2-3 tags give the field when the camera does not see 4 tags
         self.tag_shapes: Dict[int, Tuple[float, float]] = {}
         self.partial = False  # the last homography came from fewer tags than min_tags, through their corners
+        # boundary tags last seen: (detection, stamp). A fixed tag missed in one frame (too few pixels to decode
+        # reliably, noise decides) is used at its last place for world.tag_hold seconds, unless the camera moved
+        self._held: Dict[int, Tuple[TagDetection, float]] = {}
+        self.held: List[int] = []  # boundary tags of the last frame that came from memory
         self.set_robots(robots)
         self.bounds = convex_hull((t.x, t.y) for t in world.tags)
 
@@ -289,6 +294,7 @@ class Tracker:
             by_id: Dict[int, TagDetection] = {}
             for d in detections:
                 by_id.setdefault(d.id, d)  # ignore duplicates
+            self._hold_world_tags(by_id, stamp)
 
             # --- homography
             if not (self.world.homography_mode == "locked" and self._locked and self._H is not None):
@@ -345,10 +351,34 @@ class Tracker:
                 bounds=list(self.bounds),
                 robots={n: o.copy() for n, o in self._robots.items()},
                 detections=detections,
+                held=[by_id[i] for i in self.held],
                 unknown_tags=sorted(i for i in by_id if i not in known),
                 fps=fps,
                 image_size=image_size,
             )
+
+    def _hold_world_tags(self, by_id: Dict[int, TagDetection], stamp: float) -> None:
+        """Adds to `by_id` the boundary tags missed in this frame but seen less than tag_hold ago. If the tags seen
+        now are no longer where they were (the camera moved), the memory is dropped."""
+        world_ids = {t.id for t in self.world.tags}
+        now = {i: d for i, d in by_id.items() if i in world_ids}
+        if now and self._held:
+            shifts = [float(np.linalg.norm(d.center - self._held[i][0].center)) for i, d in now.items() if i in self._held]
+            sides = [float(np.mean(np.linalg.norm(np.roll(d.corners, -1, 0) - d.corners, axis=1))) for d in now.values()]
+            if shifts and np.median(shifts) > max(3.0, 0.25 * float(np.median(sides))):
+                self._held = {}  # moved: positions in memory no longer hold
+        for i, d in now.items():
+            self._held[i] = (d, stamp)
+        self.held = []
+        hold = self.world.tag_hold
+        for i, (d, t) in list(self._held.items()):
+            if i in by_id:
+                continue
+            if stamp - t > hold:
+                del self._held[i]
+            else:
+                by_id[i] = d
+                self.held.append(i)
 
     def _check_locked(self, by_id: Dict[int, TagDetection], seen: List[int], stamp: float) -> None:
         """Locked mode: if the boundary tags no longer land where the locked H says, the camera

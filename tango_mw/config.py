@@ -160,6 +160,8 @@ class WorldConfig(_Model):
     smoothing: float = Field(0.0, ge=0.0, lt=1.0, description="Exponential smoothing of H (0 = none)")
     ransac_threshold: float = Field(0.02, description="RANSAC threshold (world units) when > 4 points")
     max_reprojection_error: float = Field(0.05, description="H rejected when the mean error exceeds this threshold (m)")
+    tag_hold: float = Field(1.5, ge=0, description="A boundary tag missed in a frame is kept at its last position this long (s), "
+                                                    "as long as the camera does not move: a small or oblique tag is decoded in some frames only")
     pose_smoothing: float = Field(0.3, ge=0.0, lt=1.0, description="Exponential smoothing of robot poses")
     velocity_smoothing: float = Field(0.6, ge=0.0, lt=1.0, description="Exponential smoothing of estimated velocities")
     parallax: ParallaxConfig = ParallaxConfig()
