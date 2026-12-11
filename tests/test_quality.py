@@ -12,7 +12,7 @@ from tango_mw.vision.tracker import Tracker
 
 @pytest.fixture(scope="module")
 def scene():
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     frame = SyntheticSource(cfg).read()[1]
     return cfg, frame
 

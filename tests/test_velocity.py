@@ -12,7 +12,7 @@ from tango_mw.vision.tracker import RobotObservation, WorldSnapshot
 
 @pytest.fixture
 def app(tmp_path):
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.ros.bus = "loopback"
     cfg.plugins.dirs = []
     cfg.camera.synthetic.randomize_dynamics = False
@@ -57,7 +57,7 @@ def _obs(name, x, y, theta=0.0):
 
 
 def test_min_distance_only_blocks_towards_the_other_robot():
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.safety.min_distance = 0.15
     m = ControlManager.__new__(ControlManager)  # only the geometry is tested
     m.cfg = cfg

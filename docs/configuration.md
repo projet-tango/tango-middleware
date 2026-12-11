@@ -90,7 +90,8 @@ A red check also puts a mark on the **Camera** button of the rail, whatever pane
 ## The robots
 
 **Robots** panel: one form per robot. With the example configuration, robot1/2/3 already exist with tags
-10/11/12 and their output `/{name}/cmd_vel` (Twist).
+10/11/12 and their output on `auto`: the middleware sends `wheels` or `Twist`, as each robot's driver
+listens on ROS.
 
 ![The Robots panel](images/robots-panel.png)
 
@@ -123,15 +124,37 @@ At the bottom of the Robots panel, three settings for every robot:
 
 If you are not sure, **Setup** → *Robots and their tags* → **Identify all unassigned robots** (or
 **Identify** per robot): the middleware turns each robot in place for a second through its ROS topic and
-keeps the tag that rotated. **One robot per unknown tag** creates robots from the tags the camera sees,
-and **Find robots on ROS** from the topics matching `/{name}/cmd_vel`.
+keeps the tag that rotated. **One robot per unknown tag** creates robots from the tags the camera sees.
+
+### Robots found on ROS
+
+The middleware watches the ROS network on its own, about once a second: a robot driver is a node
+*subscribed* to `/<name>/wheels` (`Float64MultiArray`) or `/<name>/cmd_vel` (`Twist`), `<name>` being its
+namespace. **Setup** → *Robots and their tags* → *On the ROS network* lists them live, with one line per
+robot:
+
+| Line | Meaning | Action |
+|---|---|---|
+| **listening** | the driver listens where the middleware sends commands | none |
+| **new, not configured** | a driver runs, no robot of that name is configured | **Add and identify** creates the robot with the right output type and topic, then spins it to find its tag. **Add** only creates it; **Ignore** hides a namespace that is not a robot of this field |
+| **listens on another topic / message type** | only for an output set by hand: e.g. the driver listens on `/robot2/wheels` while the robot sends `Twist` on `/robot2/cmd_vel` | **Follow the driver** puts the output back on `auto` |
+| **no driver on ROS** | nobody listens on the robot's command topic | the line gives the command to run on the robot, with **Copy** |
+
+A driver started without a namespace (`/cmd_vel`) is flagged in red: every robot would receive the same
+commands. Restart it with `--ros-args -r __ns:=/robot1`. Mismatches, new robots and missing namespaces
+also show as banners over the scene, and arrivals and departures go to the event line at the bottom.
+
+A fresh deployment thus takes: start each robot's driver in its namespace, open Setup, **Add and
+identify** each new robot. The `ros` section of the configuration tunes it: `discovery` (on by default),
+`discovery_topics` (the last part of the topics to watch, `[cmd_vel, wheels]`) and `discovery_ignore`.
 
 ![Robots and their tags](images/assign.png)
 
 ### Are the robots listening?
 
-The *Robots listening on ROS* step of the checklist counts the robots with a subscriber on their command
-topic, and a selected robot shows *Listening: yes, on ROS*. If not, the robot's driver is not running,
+The *Robots listening on ROS* step of the checklist counts the robots whose driver listens on their
+command topic, and also reports drivers on another topic, new robots and drivers without a namespace. A
+selected robot shows *On ROS: listening* and the node's name. If not, the robot's driver is not running,
 has another namespace, or another `ROS_DOMAIN_ID`. **Expert** → *ROS network* lists the topics and nodes
 the middleware sees.
 

@@ -61,7 +61,7 @@ python -m tango_mw service install                        # start automatically 
 
 ### Trying it without hardware
 
-The `synthetic` camera source (the default) renders a virtual arena with its tags. The simulated robots react to the commands sent by the middleware, and their dynamics deliberately differ from the default settings: gains, dead zone, drift, tag mounted askew. So you can test everything without hardware: detection, homography, control, and check that automatic calibration finds the true parameters.
+The `synthetic` camera source (never the default: `--camera synthetic`, or *Simulation* at the bottom of the Camera panel) renders a virtual arena with its tags. The simulated robots react to the commands sent by the middleware, and their dynamics deliberately differ from the default settings: gains, dead zone, drift, tag mounted askew. So you can test everything without hardware: detection, homography, control, and check that automatic calibration finds the true parameters.
 
 ### Starting automatically at boot
 
@@ -162,7 +162,7 @@ Steps 2 and 3 can also be done by scanning the scene. The assistant only writes 
 - **Scan**: lists the visible tags with their current role (landmark, robot or unknown), their detection rate and their position. Each unknown tag can be assigned to a robot, become a new robot or become a landmark.
 - **World corners**: the 4 tags closest to the image corners become the world corners, wherever they were laid: positions (and the GAMA world) are relative to them, so nothing needs measuring. The real size, which only sets the units (m/s, tolerances), is estimated from the printed tag size (`survey.py`: one homography + the pose of every tag fitted to all the tag corners; ~2 % in simulation), or typed if measured. The top of the image is +y; if the camera is mounted differently, set the rotation or mirroring.
 - **Extra landmarks**: once the homography is valid, other tags lying on the floor are measured and can be added as landmarks (ticked one by one). The world can then still be computed if a corner is hidden.
-- **Robots**: "one robot per unknown tag", or **discovery on ROS**. This discovery looks for topics following the `/{name}/cmd_vel` pattern, and the message type sets the output: `Twist`, wheels or JSON. Discovered robots have no tag yet (negative `tag_id`).
+- **Robots**: "one robot per unknown tag", or **discovery on ROS**: the middleware watches the network for drivers listening on `/<name>/wheels` or `/<name>/cmd_vel` and lists them live in Setup. A robot's output is `auto` by default: it follows what its driver listens to. Discovered robots have no tag yet (negative `tag_id`): Identify finds it.
 - **Identify**: the middleware spins the robot in place for ~1 s through its topic, then keeps the tag that rotated in the image. This needs neither a homography nor a correct tag to begin with. "Identify all" goes through every unassigned or invisible robot. If the tag already belonged to another robot, the two are swapped. If the robot cannot spin, the "forward" option makes it move forward instead.
 
 The scan is also available through the REST API: `/api/setup/scan`, `/api/setup/propose_world`, `/api/setup/measure_tags`, `/api/setup/discover_robots`, `/api/robots/<name>/identify`, `/api/robots/<name>/assign_tag`. In the simulated camera, `camera.synthetic.extra_robots` adds robots missing from the configuration, for practice.

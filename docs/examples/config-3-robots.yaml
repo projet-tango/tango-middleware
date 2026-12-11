@@ -1,6 +1,6 @@
 # Tango middleware — example configuration of the manual's scenario:
 #   square field 1.5 m x 1.5 m delimited by tags 0-3 (100 mm), three differential robots
-#   (tags 10, 11, 12, 60 mm) driven through /robotN/cmd_vel, a phone as the camera,
+#   (tags 10, 11, 12, 60 mm), a phone as the camera,
 #   GAMA world 100 x 100, ROS_DOMAIN_ID 42.
 # Copy it to config/config.yaml (only the values that differ from the defaults are listed:
 # the middleware fills in the rest and writes the complete file when you click Save).
@@ -26,6 +26,9 @@ world:
     y: 1.5
 logical:
   height: 100.0
+# Each robot's output is 'auto' (the default): commands go to what its driver listens to on ROS,
+# /robotN/wheels (Float64MultiArray, e.g. alphabot2_wheels.py) or else /robotN/cmd_vel (Twist).
+# Nothing to change here when the drivers change.
 robots:
 - name: robot1
   tag_id: 10

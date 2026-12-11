@@ -6,6 +6,7 @@ import dataclasses
 import json
 import logging
 import math
+import os
 import threading
 import time
 from pathlib import Path
@@ -23,6 +24,7 @@ from .control.goal import Goal
 from .control.manager import ControlManager
 from .control.registry import ControllerRegistry
 from .frames import LogicalFrame, apply_h
+from .rosdiscovery import RosDiscovery, effective_config
 from .vision.camera import FrameSource, OpenCVSource, apply_crop, postprocess
 from .vision.detector import TagDetector
 from .vision.mobile import MobileHub, MobileSource, new_pairing_code
@@ -106,7 +108,14 @@ class App:
         self.logical = LogicalFrame(cfg.logical, cfg.world)
         self.bus: Bus = LoopbackBus(cfg)
         self.bus_error: Optional[str] = None
-        self.manager = ControlManager(cfg, self.registry, self._emit, self._job_done)
+        self._auto: Dict[str, Dict[str, str]] = {}  # robot -> output found on ROS, for outputs set to 'auto'
+        self.eff = effective_config(cfg, self._auto)  # cfg with 'auto' outputs resolved: what control and ROS use
+        self.manager = ControlManager(self.eff, self.registry, self._emit, self._job_done)
+        self.discovery = RosDiscovery()
+        self.sequence: Dict[str, Any] = {}  # pairing check / motion test, robot after robot
+        self.sequences: Dict[str, Dict[str, Any]] = {}  # the last one of each kind
+        self._host = self.host_info()
+        self._discovery_t = 0.0
 
         self._src_lock = threading.RLock()
         self.mobile: Optional[MobileHub] = None  # phone receiver, created when a camera's source is 'mobile'
@@ -188,6 +197,7 @@ class App:
             t = threading.Thread(target=fn, name=name, daemon=True)
             t.start()
             self._threads.append(t)
+        threading.Thread(target=lambda: self._host.__setitem__("firewall", self.check_firewall()), name="firewall", daemon=True).start()
         log.info("Middleware started (bus: %s, camera(s): %s)", self.bus.kind, ", ".join(self.units))
 
     def stop(self) -> None:
@@ -213,7 +223,7 @@ class App:
 
     def _start_bus(self) -> None:
         try:
-            bus = make_bus(self.cfg)
+            bus = make_bus(self.eff)
             bus.on_request = self.handle_request
             bus.on_estop = self.manager.set_estop
             bus.start()
@@ -221,7 +231,7 @@ class App:
         except Exception as exc:
             log.error("Bus ROS indisponible: %s — repli loopback", exc)
             self.bus_error = str(exc)
-            self.bus = LoopbackBus(self.cfg)
+            self.bus = LoopbackBus(self.eff)
             self.bus.on_request = self.handle_request
             self.bus.on_estop = self.manager.set_estop
 
@@ -231,8 +241,8 @@ class App:
         try:
             if cam.source.strip().lower() == "synthetic":
                 if self.sim is None:
-                    self.sim = SimWorld(self.cfg)
-                u.source = SyntheticSource(self.cfg, cam, self.sim)
+                    self.sim = SimWorld(self.eff)
+                u.source = SyntheticSource(self.eff, cam, self.sim)
             elif cam.is_mobile:
                 if self.mobile is None:
                     hub = MobileHub(self.cfg, self._data_dir())
@@ -249,6 +259,22 @@ class App:
             u.error = str(exc)
             u.next_open = time.time() + 2.0
 
+    FRAME_STALE_AFTER = 1.0  # s without a frame: what this camera saw is no longer true
+
+    def _drop_stale(self, u: CameraUnit) -> None:
+        """No frame for a while (phone gone, source switched, camera unplugged): forget what the camera saw,
+        so nobody steers robots, locates the field or reports fps from an old image."""
+        if u.snapshot.stamp == 0.0 and u.fps == 0.0 and u.frame is None:
+            return
+        if time.time() - u.last_frame_time < self.FRAME_STALE_AFTER:
+            return
+        old = u.snapshot
+        robots = {n: dataclasses.replace(o, visible=False, vx=0.0, vy=0.0, omega=0.0) for n, o in old.robots.items()}
+        u.snapshot = WorldSnapshot(stamp=0.0, robots=robots, image_size=old.image_size)
+        u.fps, u.frame = 0.0, None
+        log.warning("Camera %s: no image for %.0f s, its view is dropped", u.name, self.FRAME_STALE_AFTER)
+        self._fuse()
+
     def _unit_loop(self, u: CameraUnit) -> None:
         last = time.time()
         failures = 0
@@ -260,6 +286,7 @@ class App:
             if src is None:
                 if u.checks.history:
                     u.checks.reset()
+                self._drop_stale(u)
                 time.sleep(0.1)
                 continue
             ok, frame, stamp = src.read()
@@ -267,6 +294,7 @@ class App:
                 break
             if not ok or frame is None:
                 failures += 1
+                self._drop_stale(u)
                 if failures == 10 and u.checks.history:  # ~5 s without frames for a phone
                     u.checks.reset()
                 if failures > 30 and src.reopen_on_failure:
@@ -293,6 +321,12 @@ class App:
             except Exception as exc:  # pragma: no cover
                 log.exception("Detection error (%s): %s", u.name, exc)
                 continue
+            # what one camera measured of the world tags (orientation, size) lets the others find the field
+            # from fewer tags
+            for o in list(self.units.values()):
+                if o is not u:
+                    for tid, shape in list(u.tracker.tag_shapes.items()):
+                        o.tracker.tag_shapes.setdefault(tid, shape)
             u.snapshot = snap
             u.frame = frame
             u.crop_offset, u.full_size = off, full_size
@@ -329,6 +363,7 @@ class App:
     def _emit(self, robot: RobotConfig, raw: Dict[str, Any]) -> None:
         try:
             self.bus.publish_command(robot, raw)
+            self.bus.errors.pop(f"cmd:{robot.name}", None)
         except Exception as exc:
             self.bus.errors[f"cmd:{robot.name}"] = repr(exc)
         if self.sim is not None:
@@ -482,6 +517,8 @@ class App:
     def _job_done(self, robot: str, job) -> None:
         if job.kind == "identify":
             self.assign_tag(robot, int(job.result["tag_id"]))
+        elif job.kind == "check":
+            log.info("Motion test of %s: %s", robot, "ok" if job.result.get("ok") else "; ".join(job.result.get("problems", [])))
         else:
             self._save_calibration_record(robot, job.describe())
             self._calibration_done(robot, dict(job.result))
@@ -682,10 +719,249 @@ class App:
                 if now - last_status > 1.0:
                     last_status = now
                     self.bus.publish_status(self.health())
+                if now - self._discovery_t > 1.0:
+                    self.discovery_tick(now)
             except Exception:  # pragma: no cover
                 log.exception("publication")
             rate.period = 1.0 / self.cfg.ros.publish_rate
             rate.sleep()
+
+    # ================================================================== host
+    def host_info(self) -> Dict[str, Any]:
+        """The machine running the middleware, so the commands shown in the interface default to it."""
+        import platform
+        import sys
+
+        osname = {"Windows": "windows", "Darwin": "macos"}.get(platform.system(), "linux")
+        prefix = Path(sys.prefix)
+        pixi = next((p.parent for p in [prefix, *prefix.parents] if p.name == ".pixi"), None)
+        prefixes = [p for p in os.environ.get("AMENT_PREFIX_PATH", "").split(os.pathsep) if p]
+        return {
+            "os": osname,
+            "ros_distro": os.environ.get("ROS_DISTRO"),
+            "ros_prefix": prefixes[-1] if prefixes else None,  # the underlay: /opt/ros/jazzy, C:\dev\ros2_jazzy…
+            "python": sys.executable,
+            "venv": sys.prefix if sys.prefix != getattr(sys, "base_prefix", sys.prefix) and not pixi else None,
+            "pixi": str(pixi) if pixi else None,  # pixi workspace (ROS 2 from RoboStack) holding this Python
+            "cwd": str(Path.cwd()),
+            "mw_dir": str(Path(__file__).resolve().parent.parent),  # where `python -m tango_mw` finds this code
+        }
+
+    def check_firewall(self) -> Optional[Dict[str, Any]]:
+        """Windows: may this Python receive from the network it is on? A rule made by clicking through the
+        firewall prompt often covers Public networks only, while the lab Wi-Fi is Private (or the reverse):
+        the phone and the robots' ROS 2 traffic are then dropped without a word. None elsewhere."""
+        import platform
+        import subprocess
+        import sys
+
+        if platform.system() != "Windows":
+            return None
+        exe = sys.executable.replace("'", "''")
+        script = (
+            "$cats=@(Get-NetConnectionProfile | ForEach-Object { $_.NetworkCategory.ToString() });"
+            "$prof=@(Get-NetFirewallProfile | ForEach-Object { @{name=$_.Name; enabled=[bool]$_.Enabled; inbound=$_.DefaultInboundAction.ToString()} });"
+            f"$rules=@(Get-NetFirewallApplicationFilter | Where-Object {{ $_.Program -ieq '{exe}' }} | Get-NetFirewallRule |"
+            " Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' } |"
+            " ForEach-Object { @{action=$_.Action.ToString(); profile=$_.Profile.ToString()} });"
+            "@{categories=$cats; profiles=$prof; rules=$rules} | ConvertTo-Json -Compress -Depth 4"
+        )
+        try:
+            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                                 capture_output=True, text=True, timeout=30,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            data = json.loads(out or "{}")
+        except Exception as exc:
+            return {"ok": None, "error": repr(exc)}
+        as_list = lambda v: v if isinstance(v, list) else ([v] if v else [])
+        cats = [{"DomainAuthenticated": "Domain"}.get(c, c) for c in as_list(data.get("categories"))]
+        profiles = {p["name"]: p for p in as_list(data.get("profiles"))}
+        rules = as_list(data.get("rules"))
+        covers = lambda r, c: r["profile"] == "Any" or c in [x.strip() for x in r["profile"].split(",")]
+        blocked = []
+        for c in cats:
+            p = profiles.get(c, {})
+            if p and not p.get("enabled"):
+                continue  # firewall off for this kind of network
+            block = any(r["action"] == "Block" and covers(r, c) for r in rules)  # a Block rule wins
+            allow = any(r["action"] == "Allow" and covers(r, c) for r in rules) or p.get("inbound") == "Allow"
+            if block or not allow:
+                blocked.append(c)
+        allowed = sorted({x.strip() for r in rules if r["action"] == "Allow" for x in r["profile"].split(",")})
+        res = {"ok": not blocked, "python": sys.executable, "categories": cats, "blocked": blocked, "allowed": allowed}
+        if blocked:
+            res["message"] = (f"The Windows firewall drops what the phone and the robots send to this Python on your "
+                              f"{' and '.join(blocked)} network" + (f" (it is allowed on {', '.join(allowed)} only)" if allowed else "") + ".")
+            log.warning("%s Python: %s", res["message"], sys.executable)
+        return res
+
+    # ================================================================== ROS discovery
+    def discovery_tick(self, now: Optional[float] = None) -> Dict[str, Any]:
+        """Look at the ROS graph again (about once a second, from the publication loop)."""
+        self._discovery_t = time.time() if now is None else now
+        endpoints = None
+        if self.cfg.ros.discovery:
+            try:
+                endpoints = self.bus.graph_endpoints([r.output.topic.replace("{name}", r.name) for r in self.cfg.robots])
+                self.discovery.error = None
+            except Exception as exc:  # the graph API may fail while a node comes or goes
+                self.discovery.error = repr(exc)
+                return self.discovery.snapshot
+        for level, msg in self.discovery.update(endpoints, self.cfg, self._discovery_t):
+            getattr(log, level)("ROS: %s", msg)
+        # 'auto' outputs follow the driver; a driver that left keeps its last output (sticky)
+        auto = dict(self._auto)
+        for row in self.discovery.snapshot.get("robots", []):
+            if row.get("auto"):
+                auto[row["name"]] = row["auto"]
+        if auto != self._auto:
+            for n, out in auto.items():
+                if self._auto.get(n) != out:
+                    log.info("%s: commands go to %s on %s (found on ROS)", n, out["type"], out["topic"].replace("{name}", n))
+            self._auto = auto
+            self._apply_effective()
+        return self.discovery.snapshot
+
+    def _apply_effective(self) -> None:
+        eff = self.eff = effective_config(self.cfg, self._auto)
+        with self._src_lock:
+            for u in self.units.values():
+                if isinstance(u.source, SyntheticSource):
+                    u.source.app_cfg = eff
+            if self.sim is not None:
+                self.sim.app_cfg = eff
+                self.sim.sync_robots(eff.robots)
+        self.manager.set_config(eff)
+        self.bus.cfg = eff
+        self.bus.sync_robots(eff.robots)
+
+    def _change_config(self, edit) -> None:
+        cfg = self.cfg.model_copy(deep=True)
+        edit(cfg)
+        cfg = AppConfig.model_validate(cfg.model_dump())
+        self.apply_config(cfg)
+        if self.config_path:
+            self.save()
+        self.discovery_tick()
+
+    def adopt_robot(self, name: str, output: Optional[Dict[str, str]] = None) -> RobotConfig:
+        """Create a robot from a driver found on ROS, its output on 'auto' (it follows the driver).
+        Its tag stays unassigned: Identify finds it."""
+        if self.cfg.robot(name) is not None:
+            raise ValueError(f"{name} is already configured")
+        row = self.discovery.suggestion(name)
+        found = (row or {}).get("suggestion")
+        if not output and not found:
+            raise ValueError(f"no driver named {name} found on ROS")
+        if found:
+            self._auto[name] = found
+        template = self.cfg.robots[0] if self.cfg.robots else None
+
+        def edit(cfg: AppConfig) -> None:
+            tag = min([r.tag_id for r in cfg.robots] + [0]) - 1
+            cfg.robots.append(RobotConfig(
+                name=name, tag_id=tag,
+                controller=template.controller if template else "heading_pid",
+                controller_params=dict(template.controller_params) if template else {},
+                output=output or {"type": "auto"}))
+            if name in cfg.ros.discovery_ignore:
+                cfg.ros.discovery_ignore.remove(name)
+
+        self._change_config(edit)
+        log.info("Robot %s added from ROS (%s on %s)", name, *(lambda o: (o["type"], o["topic"]))(output or found))
+        return self.cfg.robot(name)
+
+    def fix_robot_output(self, name: str) -> Dict[str, str]:
+        """Let a robot follow what its driver listens to: its output goes to 'auto'."""
+        if self.cfg.robot(name) is None:
+            raise ValueError(f"unknown robot {name}")
+        row = self.discovery.suggestion(name)
+        if not row or not row.get("suggestion"):
+            raise ValueError(f"nothing to fix for {name}: its driver was not found on ROS")
+        out = row["suggestion"]
+        self._auto[name] = out
+
+        def edit(cfg: AppConfig) -> None:
+            cfg.robot(name).output.type = "auto"
+
+        self._change_config(edit)
+        log.info("Robot %s now follows its driver: %s on %s", name, out["type"], out["topic"])
+        return out
+
+    def ignore_on_ros(self, name: str, ignore: bool = True) -> None:
+        def edit(cfg: AppConfig) -> None:
+            lst = cfg.ros.discovery_ignore
+            if ignore and name not in lst:
+                lst.append(name)
+            if not ignore and name in lst:
+                lst.remove(name)
+
+        self._change_config(edit)
+
+    # ================================================================== robot after robot
+    def start_sequence(self, kind: str, robots: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Run 'identify' (check or fix every robot <-> tag pairing) or 'check' (motion test) on each
+        robot in turn, in the background. Progress and results: `self.sequence` (in the status)."""
+        if kind not in ("identify", "check"):
+            raise ValueError("kind must be identify or check")
+        if self.sequence.get("status") == "running":
+            raise RuntimeError("a sequence is already running")
+        names = robots or [r.name for r in self.cfg.robots if r.enabled]
+        for n in names:
+            if self.cfg.robot(n) is None:
+                raise ValueError(f"unknown robot {n}")
+        if not names:
+            raise ValueError("no robot to test")
+        seq = {"kind": kind, "status": "running", "robots": names, "current": None, "results": {},
+               "started": time.time(), "id": int(time.time() * 1000)}
+        self.sequence = self.sequences[kind] = seq
+        threading.Thread(target=self._run_sequence, args=(seq,), name="sequence", daemon=True).start()
+        return seq
+
+    def cancel_sequence(self) -> None:
+        seq = self.sequence
+        if seq.get("status") == "running":
+            seq["status"] = "cancelled"
+            if seq.get("current"):
+                self.manager.cancel_calibration(seq["current"])
+
+    def _run_sequence(self, seq: Dict[str, Any]) -> None:
+        for name in seq["robots"]:
+            if seq["status"] != "running":
+                break
+            seq["current"] = name
+            before = self.cfg.robot(name).tag_id if self.cfg.robot(name) else None
+            row: Dict[str, Any] = {"status": "running", "tag_before": before}
+            seq["results"][name] = row
+            try:
+                job = (self.manager.start_identify(name, {}) if seq["kind"] == "identify"
+                       else self.manager.start_check(name, {}))
+            except Exception as exc:
+                row.update(status="failed", error=str(exc))
+                continue
+            deadline = time.time() + 30
+            while job.status == "running" and time.time() < deadline and seq["status"] == "running":
+                time.sleep(0.1)
+            if job.status == "running":
+                job.cancel()
+            time.sleep(0.3)  # let _job_done assign the tag
+            d = job.describe()
+            row.update(status=d["status"], error=d["error"], result=d["result"], log=d["log"])
+            if seq["kind"] == "identify":
+                after = self.cfg.robot(name).tag_id if self.cfg.robot(name) else None
+                row["tag_after"] = after
+                row["verdict"] = ("failed" if d["status"] != "done" else
+                                  "confirmed" if after == before else "assigned" if before is None or before < 0 else "changed")
+            else:
+                row["verdict"] = "ok" if d["status"] == "done" and d["result"].get("ok") else "problem" if d["status"] == "done" else "failed"
+            time.sleep(0.5)
+        if seq["status"] == "running":
+            seq["status"] = "done"
+        seq["current"] = None
+        seq["ended"] = time.time()
+        bad = [n for n, r in seq["results"].items() if r.get("verdict") in ("failed", "problem")]
+        log.info("%s finished: %s", "Pairing check" if seq["kind"] == "identify" else "Motion test",
+                 "all good" if not bad else "to look at: " + ", ".join(bad))
 
     # ================================================================== config
     def _data_dir(self) -> Path:
@@ -695,6 +971,8 @@ class App:
         old = self.cfg
         self._ensure_pairing_code(new, persist=False)
         self.cfg = new
+        self._auto = {k: v for k, v in self._auto.items() if new.robot(k) is not None}
+        eff = self.eff = effective_config(new, self._auto)
         with self._src_lock:
             if old.world != new.world or old.detector.family != new.detector.family:
                 # the simulated field changed: rebuild the simulated world and its camera views
@@ -711,10 +989,10 @@ class App:
                     u.tracker.set_world(new.world, u.cfg)
                 u.tracker.set_robots(new.robots)
                 if isinstance(u.source, SyntheticSource):
-                    u.source.app_cfg = new
+                    u.source.app_cfg = eff
             if self.sim is not None:
-                self.sim.app_cfg = new
-                self.sim.sync_robots(new.robots)
+                self.sim.app_cfg = eff
+                self.sim.sync_robots(eff.robots)
             if self.mobile is not None:
                 if not any(c.is_mobile for c in new.all_cameras()):
                     self.mobile.stop()
@@ -732,15 +1010,15 @@ class App:
         self.logical = LogicalFrame(new.logical, new.world)
         if old.plugins.dirs != new.plugins.dirs:
             self.registry.set_dirs(new.plugins.dirs)
-        self.manager.set_config(new)
+        self.manager.set_config(eff)
         ros_keys = ("bus", "node_name", "namespace", "domain_id", "qos_depth", "publish_per_robot_topics")
         if any(getattr(old.ros, k) != getattr(new.ros, k) for k in ros_keys):
             log.info("ROS configuration changed: restarting the bus")
             self.bus.stop()
             self._start_bus()
         else:
-            self.bus.cfg = new
-            self.bus.sync_robots(new.robots)
+            self.bus.cfg = eff
+            self.bus.sync_robots(eff.robots)
         self._dirty = True
 
     def save(self, path: Optional[Path] = None) -> Path:
@@ -798,7 +1076,7 @@ class App:
     # ================================================================== UI helpers
     def status(self) -> Dict[str, Any]:
         presence = {}
-        for r in self.cfg.robots:
+        for r in self.eff.robots:
             try:
                 presence[r.name] = self.bus.robot_presence(r)
             except Exception as exc:
@@ -813,6 +1091,12 @@ class App:
             "world": self.world_json(),
             "control": self.manager.describe(),
             "presence": presence,
+            "discovery": self.discovery.snapshot,
+            "sequence": self.sequence,
+            "host": self._host,
+            "sequences": self.sequences,
+            "outputs": {r.name: r.output.model_dump() for r in self.eff.robots},  # 'auto' resolved
+            "ros_domain_id": self.cfg.ros.domain_id if self.cfg.ros.domain_id is not None else int(os.environ.get("ROS_DOMAIN_ID") or 0),
             "gama": {
                 "publishers_on_requests": self.bus.requests_publishers(),
                 "last_request_age": (time.time() - self.last_request_time) if self.last_request_time else None,
@@ -836,7 +1120,7 @@ class App:
         frame, own = u.frame, u.snapshot
         # this camera's tags and homography; the robots as fused from every camera
         snap = WorldSnapshot(stamp=own.stamp, H=own.H, reprojection_error=own.reprojection_error, bounds=own.bounds,
-                             detections=own.detections, fps=u.fps, robots=self.snapshot.robots)
+                             detections=own.detections, held=own.held, fps=u.fps, robots=self.snapshot.robots)
         img = frame.copy()
         sh = np.array(u.crop_offset, dtype=np.float64)  # full-image pixels -> shown (cropped) pixels
         world_ids = {t.id for t in self.cfg.world.tags}
@@ -848,6 +1132,13 @@ class App:
             c = (d.center - sh).astype(int)
             label = robot_ids.get(d.id, str(d.id))
             cv2.putText(img, label, (c[0] + 6, c[1] - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.45 * thick, color, thick, cv2.LINE_AA)
+        for d in snap.held:  # boundary tags not decoded in this frame, kept at their last place: dashed
+            pts = (d.corners - sh)
+            for k in range(4):
+                p0, p1 = pts[k], pts[(k + 1) % 4]
+                for f in np.arange(0.0, 1.0, 0.25):
+                    q0, q1 = p0 + (p1 - p0) * f, p0 + (p1 - p0) * min(1.0, f + 0.125)
+                    cv2.line(img, tuple(int(v) for v in q0), tuple(int(v) for v in q1), (0, 200, 0), thick, cv2.LINE_AA)
         if snap.H is not None:
             Hi = np.linalg.inv(snap.H)
             if len(snap.bounds) >= 3:

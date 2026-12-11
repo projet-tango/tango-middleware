@@ -74,7 +74,8 @@ def topic_map(cfg: AppConfig) -> List[Dict[str, str]]:
             rows.append({"topic": ns_topic(ns, f"robots/{r.name}/request"), "type": "std_msgs/Float64MultiArray", "dir": "sub", "doc": "[speed, heading]"})
             rows.append({"topic": ns_topic(ns, f"robots/{r.name}/cmd_vel"), "type": "geometry_msgs/Twist", "dir": "sub",
                          "doc": "velocity command (linear.x m/s, angular.z rad/s), e.g. GAMA's ros_moving skill"})
-        t = {"twist": "geometry_msgs/Twist", "wheels": "std_msgs/Float64MultiArray", "json": "std_msgs/String"}[r.output.type]
+        t = {"twist": "geometry_msgs/Twist", "wheels": "std_msgs/Float64MultiArray", "json": "std_msgs/String"}.get(
+            r.output.type, "Twist or Float64MultiArray, as the driver listens")
         rows.append({"topic": output_topic(r), "type": t, "dir": "pub", "doc": f"Commands for {r.name} ({r.output.type})"})
     return rows
 
@@ -113,6 +114,11 @@ class Bus:
 
     def robot_presence(self, robot: RobotConfig) -> Dict[str, Any]:
         return {"known": False}
+
+    def graph_endpoints(self, extra_topics: List[str]) -> Optional[List[Dict[str, Any]]]:
+        """Command-like topics of the ROS graph with the nodes subscribed to them (this node
+        excluded): [{"topic", "type", "nodes"}]. None when there is no ROS graph to look at."""
+        return None
 
     def requests_publishers(self) -> Optional[int]:
         return None

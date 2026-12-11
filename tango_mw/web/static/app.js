@@ -279,7 +279,7 @@ $("#addrobot").addEventListener("click", () => {
   const used = new Set(draft.robots.map(r => r.tag_id)); let t = 10; while (used.has(t)) t++;
   let n = draft.robots.length + 1; while (draft.robots.some(r => r.name === "robot" + n)) n++;
   draft.robots.push({ name: "robot" + n, tag_id: t, enabled: true, controller: "heading_pid", controller_params: {},
-    output: { type: "twist", topic: "/{name}/cmd_vel" }, calibration: clone(serverCfg.robots[0]?.calibration ?? defaultCalibration()) });
+    output: { type: "auto", topic: "/{name}/cmd_vel" }, calibration: clone(serverCfg.robots[0]?.calibration ?? defaultCalibration()) });
   markDirty(); renderRobots();
 });
 // height of the robot's tag above the floor: needed to correct the parallax (oblique cameras)
@@ -321,9 +321,8 @@ function updateRobotLive() {
   for (const el of $$("[data-rstatus]")) {
     const n = el.dataset.rstatus; const c = status.control.robots[n]; const w = status.world.robots[n]; const p = status.presence[n];
     if (!c) { el.textContent = "(not applied)"; continue; }
-    el.innerHTML = "";
-    el.append(h("span", { class: "dot " + (w && w.visible ? "ok" : "bad") }), w && w.visible ? "visible" : "not visible", " · ", c.status);
-    if (p && p.known) el.append(" · ", h("span", { class: p.online ? "ok" : "bad" }, p.online ? "reachable" : "no subscriber"));
+    setKids(el, [h("span", { class: "dot " + (w && w.visible ? "ok" : "bad") }), (w && w.visible ? "visible" : "not visible") + " · " + c.status,
+      p && p.known ? [" · ", h("span", { class: p.online ? "ok" : "bad" }, p.online ? "reachable" : "no subscriber")] : []]);
   }
 }
 
@@ -432,12 +431,11 @@ function identOptions() {
 }
 function prefillWorldDims() {
   if (!draft) return;
-  if (!$("#disctpl").value) $("#disctpl").value = draft.robots[0]?.output.topic || "/{name}/cmd_vel";
 }
 function nextUnassigned() { return Math.min(0, ...draft.robots.map(r => r.tag_id)) - 1; }
 function newRobot(name, tag) {
   let n = name, k = 2; while (draft.robots.some(r => r.name === n)) n = `${name}_${k++}`;
-  const tpl = draft.robots[0]?.output || { type: "twist", topic: "/{name}/cmd_vel" };
+  const tpl = draft.robots[0]?.output || { type: "auto", topic: "/{name}/cmd_vel" };
   return { name: n, tag_id: tag, enabled: true, controller: draft.robots[0]?.controller || "heading_pid", controller_params: {},
     output: clone(tpl), calibration: defaultCalibration() };
 }
@@ -526,40 +524,378 @@ $("#robotsfromtags").addEventListener("click", () => {
   if (unk.length) { markDirty(); renderForms(); renderScan(); }
   toast(unk.length ? `${unk.length} robot(s) added to the draft (check their topics in the Robots panel).` : "No unknown tag.");
 });
-$("#discover").addEventListener("click", async () => {
-  const out = $("#discoverout"); out.textContent = "searching…";
-  const tpl = $("#disctpl").value || "/{name}/cmd_vel";
-  try {
-    const r = await api("GET", "/api/setup/discover_robots?template=" + encodeURIComponent(tpl));
-    out.innerHTML = "";
-    if (!r.available) { out.append(h("div", { class: "warn small" }, r.reason)); return; }
-    if (!r.robots.length) { out.append(h("div", { class: "muted small" }, `no topic matches ${r.template}`)); return; }
-    const boxes = [];
-    out.append(h("table", {}, h("tr", {}, ["", "Robot", "Topic", "Type", "Subscribers"].map(x => h("th", {}, x))),
-      r.robots.map(x => {
-        const known = x.configured || draft.robots.some(d => d.name === x.name);
-        const cb = h("input", { type: "checkbox" }); cb.checked = !known; cb.disabled = known; boxes.push([cb, x]);
-        return h("tr", {}, h("td", {}, cb), h("td", {}, x.name, known ? h("span", { class: "muted small" }, " (already configured)") : ""),
-          h("td", {}, h("code", {}, x.topic)), h("td", { class: "small" }, x.types.join(", ")),
-          h("td", { class: x.subscribers ? "ok" : "warn" }, x.subscribers));
-      })),
-      h("button", { class: "ghost", onclick: () => {
-        let n = 0;
-        for (const [cb, x] of boxes) if (cb.checked && !draft.robots.some(d => d.name === x.name)) {
-          const rb = newRobot(x.name, nextUnassigned()); rb.output.topic = tpl;
-          rb.output.type = x.types.some(t => t.endsWith("Float64MultiArray")) ? "wheels" : x.types.some(t => t.endsWith("/String")) ? "json" : "twist";
-          draft.robots.push(rb); n++;
-        }
-        if (n) { markDirty(); renderForms(); }
-        toast(`${n} robot(s) added to the draft. Click "Apply", then "Identify" to assign their tags.`);
-      } }, "Add the selection (draft)"));
-  } catch (e) { out.textContent = e.message; }
+// ---------------------------------------------------------------- robots on the ROS network (live)
+const ROS_STATE = {
+  listening: ["ok", "listening"],
+  mismatch: ["warn", "listens on another topic"],
+  type_mismatch: ["warn", "listens with another message type"],
+  offline: ["bad", "no driver on ROS"],
+  new: ["warn", "new, not configured"],
+  ignored: ["", "ignored"],
+};
+const driverCmd = (name, type) => type === "wheels"
+  ? `python3 alphabot2_wheels.py --ros-args -r __ns:=/${name}`
+  : `<your driver> --ros-args -r __ns:=/${name}`;
+async function rosAction(fn, done) {
+  if (dirty) return toast("Apply the pending changes first.", true);
+  try { const r = await fn(); await loadConfig(true); $$(".rosrobots").forEach(b => b._k = ""); prepKey = ""; if (done) done(r); }
+  catch (e) { toast(e.message, true); }
+}
+const rosFix = n => rosAction(() => api("POST", `/api/discovery/fix/${n}`), r => toast(`${n} now follows its driver (auto): ${r.output.type} on ${r.output.topic}.`));
+const rosAdopt = (n, identify) => rosAction(() => api("POST", "/api/discovery/adopt", { name: n }), async () => {
+  if (!identify) return toast(`${n} added. Identify finds which tag it carries.`);
+  try { await startIdentify(n); toast(`${n} added: spinning it to find its tag…`); } catch (e) { toast(e.message, true); }
 });
+const rosIgnore = (n, ignore = true) => rosAction(() => api("POST", "/api/discovery/ignore", { name: n, ignore }));
+function copyBtn(text) {
+  return h("button", { class: "ghost small", title: "Copy the command", onclick: () => copyText(text) }, "Copy");
+}
+function renderRosRobots(box = $("#rosrobots"), info = $("#rosinfo")) {
+  if (!box || !status) return;
+  const d = status.discovery || { available: false, robots: [], unnamespaced: [] };
+  const key = JSON.stringify([status.bus.kind, d.available, d.robots.map(r => [r.name, r.status, r.nodes, r.suggestion, r.output]), d.unnamespaced, dirty]);
+  if (key === box._k || interacting(box)) return;
+  box._k = key; box.innerHTML = "";
+  if (!info) info = { textContent: "" };
+  if (!d.available) {
+    info.textContent = "";
+    box.append(h("p", { class: "note warn" }, status.bus.kind === "ros2"
+      ? "Discovery is off (ros.discovery in the configuration)."
+      : "No ROS 2 here (loopback bus): start the middleware from a terminal where ROS 2 is sourced, with --bus ros2."));
+    return;
+  }
+  const counts = {}; d.robots.forEach(r => counts[r.status] = (counts[r.status] || 0) + 1);
+  info.textContent = `· ${counts.listening || 0} listening` + (counts.new ? `, ${counts.new} new` : "") + ` · ROS_DOMAIN_ID ${status.ros_domain_id ?? "?"}`;
+  for (const u of d.unnamespaced) box.append(h("div", { class: "rosrow bad" },
+    h("span", { class: "dot bad" }), h("div", {},
+      h("b", {}, h("code", {}, u.topic)), " ", h("span", {}, `${u.nodes.join(", ")} listens without a namespace: every robot would get the same commands.`),
+      h("div", { class: "note" }, "Restart that driver with ", h("code", {}, "--ros-args -r __ns:=/<robot name>"), "."))));
+  const shown = d.robots.filter(r => r.status !== "ignored");
+  if (!shown.length && !d.unnamespaced.length) box.append(h("p", { class: "note" },
+    "No robot driver on ROS yet. On each robot, same ROS_DOMAIN_ID, then for instance: ", h("code", {}, driverCmd("robot1", "wheels"))));
+  const order = { mismatch: 0, type_mismatch: 0, new: 1, offline: 2, listening: 3 };
+  for (const r of shown.sort((a, b) => (order[a.status] - order[b.status]) || a.name.localeCompare(b.name))) {
+    const [cls, word] = ROS_STATE[r.status] || ["", r.status];
+    const ep = r.endpoints && r.endpoints[0];
+    const detail = [], acts = [];
+    const auto = r.output && r.output.type === "auto";
+    if (r.status === "listening") detail.push(auto ? [h("b", {}, r.output.resolved_type || "?"), " on "] : [], h("code", {}, r.output.resolved), " · ", r.nodes.join(", "), auto ? " · auto" : "");
+    if (r.status === "offline") {
+      const cmd = driverCmd(r.name, auto ? "wheels" : r.output.type);
+      if (auto) detail.push("nobody listens on ", h("code", {}, `/${r.name}/wheels`), " or ", h("code", {}, `/${r.name}/cmd_vel`), ". On the robot: ");
+      else detail.push("sends ", h("b", {}, r.output.type), " on ", h("code", {}, r.output.resolved), ": nobody listens. On the robot: ");
+      detail.push(h("code", {}, cmd));
+      acts.push(copyBtn(cmd));
+    }
+    if (r.status === "mismatch" || r.status === "type_mismatch") {
+      const where = r.status === "mismatch" ? (ep ? ep.topic : "?") : r.output.resolved;
+      detail.push("configured: ", h("b", {}, r.output.type), " on ", h("code", {}, r.output.resolved), " · driver: ",
+        h("b", {}, r.suggestion?.type || "?"), " on ", h("code", {}, where));
+      if (r.suggestion) acts.push(h("button", { class: "small", title: `Set the output to auto: ${r.suggestion.type} on ${r.suggestion.topic} now, and whatever the driver listens to later`, onclick: () => rosFix(r.name) }, "Follow the driver"));
+    }
+    if (r.status === "new") {
+      detail.push(r.suggestion ? [h("b", {}, r.suggestion.type), " on ", h("code", {}, ep.topic), " · ", r.nodes.join(", ")] : "unknown message type");
+      if (r.suggestion) {
+        acts.push(h("button", { class: "small", title: "Add it, then spin it to find which tag it carries", onclick: () => rosAdopt(r.name, true) }, "Add and identify"));
+        acts.push(h("button", { class: "ghost small", onclick: () => rosAdopt(r.name, false) }, "Add"));
+      }
+      acts.push(h("button", { class: "ghost small", title: "Not a robot of this field: hide it", onclick: () => rosIgnore(r.name) }, "Ignore"));
+    }
+    if (dirty) acts.forEach(b => { if (b.textContent !== "Copy") { b.disabled = true; b.title = "Apply the pending changes first"; } });
+    box.append(h("div", { class: "rosrow " + cls, "data-robot": r.name },
+      h("span", { class: "dot " + cls, "aria-hidden": "true" }),
+      h("div", {}, h("b", {}, r.name), " ", h("span", { class: cls }, word), r.configured && !r.enabled ? h("span", { class: "muted" }, " (disabled)") : "",
+        h("div", { class: "note small" }, ...detail.flat())),
+      acts.length ? h("div", { class: "acts" }, acts) : ""));
+  }
+  const ign = d.robots.filter(r => r.status === "ignored");
+  if (ign.length) box.append(h("details", { class: "fold" }, h("summary", {}, `Ignored (${ign.length})`),
+    ign.map(r => h("div", { class: "row" }, h("code", {}, r.name), h("button", { class: "ghost small", onclick: () => rosIgnore(r.name, false) }, "Show again")))));
+}
+// ---------------------------------------------------------------- re-rendering without getting in the way
+// Panels are rebuilt from the status twice a second. Never while the user is selecting text or pressing a
+// button in them, and the folds they opened stay open.
+let pointerIn = null;
+document.addEventListener("pointerdown", e => { pointerIn = e.target; }, true);
+document.addEventListener("pointerup", () => { setTimeout(() => { pointerIn = null; }, 0); }, true);
+// Put `nodes` in `el`, touching only the children that changed: an unchanged child keeps its DOM node, so
+// a selection, an open fold, a focused button or a hover in it survive the twice-a-second refresh.
+function setKids(el, nodes) {
+  const want = nodes.flat().filter(n => n !== null && n !== undefined && n !== false && n !== "")
+    .map(n => typeof n === "string" || typeof n === "number" ? document.createTextNode(String(n)) : n);
+  const have = [...el.childNodes];
+  const html = n => n.nodeType === 3 ? "#" + n.textContent : n.outerHTML;
+  if (have.length !== want.length) { el.replaceChildren(...want); return; }
+  want.forEach((n, i) => { if (html(have[i]) !== html(n)) el.replaceChild(n, have[i]); });
+}
+// copy to the clipboard; the clipboard API only exists on https or localhost, so opened from the PC's
+// address (http://192.168…) fall back to a selection copy
+function copyText(text) {
+  const done = () => toast("Copied.");
+  const fallback = () => {
+    const ta = h("textarea", { style: "position:fixed;left:-9999px;top:0", readonly: "" }); ta.value = text;
+    document.body.append(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch {}
+    ta.remove();
+    ok ? done() : toast("Select the command and copy it (Ctrl+C):\n" + text);
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback);
+  else fallback();
+}
+function interacting(el) {
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed && sel.anchorNode && el.contains(sel.anchorNode)) return true;
+  return !!(pointerIn && el.contains(pointerIn));
+}
+function keepFolds(el, rebuild) {
+  const open = new Set([...el.querySelectorAll("details[open] > summary")].map(x => x.textContent));
+  rebuild();
+  el.querySelectorAll("details > summary").forEach(x => { if (open.has(x.textContent)) x.parentElement.open = true; });
+}
+
+// ---------------------------------------------------------------- shell commands, per platform
+// The tab shown first is the platform of the PC running the middleware (with its real paths); the choice
+// made by clicking a tab is remembered and applies to every command block.
+const OS_LABEL = { linux: "Linux", macos: "macOS", windows: "Windows" };
+const OS_SHELL = { linux: "bash", macos: "zsh", windows: "PowerShell" };
+const hostOS = () => status?.host?.os || "linux";
+let cmdOS = null; try { cmdOS = localStorage.getItem("cmdOS"); } catch {}
+const pickOS = () => (cmdOS && OS_LABEL[cmdOS]) ? cmdOS : hostOS();
+
+function rosSetup(os) {
+  const hst = status?.host || {}, distro = hst.ros_distro || "jazzy", here = hst.os === os && hst.ros_prefix;
+  if (os === "windows") return (here ? hst.ros_prefix.replace(/[\\/]+$/, "") : `C:\\dev\\ros2_${distro}`) + "\\local_setup.ps1";
+  if (os === "macos") return (here ? hst.ros_prefix.replace(/\/+$/, "") : `~/ros2_${distro}/install`) + "/setup.zsh";
+  return (here ? hst.ros_prefix.replace(/\/+$/, "") : `/opt/ros/${distro}`) + "/setup.bash";
+}
+function venvActivate(os) {
+  const hst = status?.host || {}, here = hst.os === os && hst.venv;
+  if (hst.os === os && !hst.venv) return null;  // this PC runs the middleware without a virtual environment
+  if (os === "windows") return (here ? hst.venv : ".venv") + "\\Scripts\\Activate.ps1";
+  return `source ${here ? hst.venv : ".venv"}/bin/activate`;
+}
+const CMD = {
+  startMiddleware: dom => os => {
+    const hst = status?.host || {}, cwd = hst.os === os ? hst.mw_dir : (os === "windows" ? "tango-middleware" : "~/tango-middleware");
+    if (hst.os === os && hst.pixi) {  // ROS 2 from a pixi workspace: pixi run activates it, from any folder
+      const sep = os === "windows" ? "\\" : "/";
+      return os === "windows" ? `$env:ROS_DOMAIN_ID = ${dom}\npixi run --manifest-path "${hst.pixi}${sep}pixi.toml" python -m tango_mw run --bus ros2`
+        : `export ROS_DOMAIN_ID=${dom}\npixi run --manifest-path "${hst.pixi}${sep}pixi.toml" python -m tango_mw run --bus ros2`;
+    }
+    const lines = os === "windows"
+      ? [rosSetup(os), `$env:ROS_DOMAIN_ID = ${dom}`, `cd "${cwd}"`, venvActivate(os), "python -m tango_mw run --bus ros2"]
+      : [`source ${rosSetup(os)}`, `export ROS_DOMAIN_ID=${dom}`, `cd ${cwd}`, venvActivate(os), "python3 -m tango_mw run --bus ros2"];
+    return lines.filter(Boolean).join("\n");
+  },
+  persistDomain: dom => os => os === "windows" ? `setx ROS_DOMAIN_ID ${dom}      # then open a new terminal`
+    : `echo 'export ROS_DOMAIN_ID=${dom}' >> ~/.${os === "macos" ? "zshrc" : "bashrc"}`,
+  firewall: ports => os => {
+    const py = status?.host?.os === os ? status.host.python : (os === "windows" ? "C:\\Path\\To\\python.exe" : "/usr/bin/python3");
+    const prof = (status?.host?.firewall?.blocked || []).join(",") || "Private";
+    if (os === "windows") return `# PowerShell as administrator: this Python may receive from the ${prof} network (phone + ROS 2)\nNew-NetFirewallRule -DisplayName "Tango middleware" -Direction Inbound -Program "${py}" -Action Allow -Profile ${prof}`;
+    if (os === "macos") return `sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add ${py}\nsudo /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp ${py}`;
+    return `# only if a firewall is on (ufw)\nsudo ufw allow ${ports.join(",")}/tcp\nsudo ufw allow 7400:7600/udp      # ROS 2 (DDS)`;
+  },
+};
+
+// variants: a function os -> command, or { linux, macos, windows }. macOS shares the Linux tab when equal.
+function cmdBlock(variants) {
+  const get = typeof variants === "function" ? variants : os => variants[os];
+  const text = { linux: get("linux"), macos: get("macos"), windows: get("windows") };
+  const tabs = text.macos === text.linux ? [["linux", "Linux / macOS", ["linux", "macos"]], ["windows", "Windows", ["windows"]]]
+    : [["linux", "Linux", ["linux"]], ["macos", "macOS", ["macos"]], ["windows", "Windows", ["windows"]]];
+  const pre = h("pre", {}), bar = h("div", { class: "cmd-tabs", role: "tablist" });
+  const box = h("div", { class: "cmd" }, bar, pre,
+    h("button", { class: "ghost small cmd-copy", title: "Copy the command", onclick: () => copyText(pre.textContent) }, "Copy"));
+  const buttons = tabs.map(([key, label, oses]) => {
+    const b = h("button", { role: "tab", class: "cmd-tab", onclick: () => {
+      cmdOS = oses.includes(cmdOS) ? cmdOS : oses[0]; try { localStorage.setItem("cmdOS", cmdOS); } catch {}
+      $$(".cmd").forEach(c => c._show && c._show());
+    } }, label, oses.includes(hostOS()) ? h("span", { class: "cmd-host", title: "The PC running the middleware" }, " · this PC") : "");
+    b._oses = oses; return b;
+  });
+  bar.append(...buttons);
+  box._show = () => {
+    const os = pickOS();
+    for (const b of buttons) { const on = b._oses.includes(os); b.setAttribute("aria-selected", String(on)); b.classList.toggle("on", on); }
+    pre.textContent = text[os];
+    box.dataset.shell = OS_SHELL[os];
+  };
+  box._show();
+  return box;
+}
+// a command that runs on one kind of machine only (the robots are Linux)
+function cmdFixed(label, cmd) {
+  const pre = h("pre", {}, cmd);
+  return h("div", { class: "cmd" }, h("div", { class: "cmd-tabs" }, h("span", { class: "cmd-tab on" }, label)), pre,
+    h("button", { class: "ghost small cmd-copy", onclick: () => copyText(cmd) }, "Copy"));
+}
+
+// ---------------------------------------------------------------- prepare a demo (guided)
+let prepOpen = null;  // step the user opened by hand (null = the first one not done)
+const SEQ_WORDS = { confirmed: "confirmed", assigned: "found", changed: "changed", failed: "failed", ok: "ok", problem: "problem" };
+async function startSeq(kind) {
+  if (dirty) return toast("Apply the pending changes first.", true);
+  try { await api("POST", "/api/sequence", { kind }); prepKey = ""; } catch (e) { toast(e.message, true); }
+}
+function seqTable(seq, kind) {
+  if (!seq || !seq.results) return "";
+  const rows = Object.entries(seq.results).map(([n, r]) => {
+    let what;
+    if (r.status === "running") what = h("span", { class: "warn" }, "running…");
+    else if (kind === "identify") what = r.verdict === "failed" ? h("span", { class: "bad" }, r.error || "failed")
+      : r.verdict === "changed" ? h("span", { class: "warn" }, `was #${r.tag_before}, carries #${r.tag_after}: fixed`)
+      : h("span", { class: "ok" }, `#${r.tag_after} ${SEQ_WORDS[r.verdict]}`);
+    else what = r.verdict === "ok" ? h("span", { class: "ok" }, `ok · ${fmt(r.result.forward.along_m * 100, 0)} cm forward, ${fmt(r.result.turn.turned_deg, 0)}° left`)
+      : h("span", { class: "bad" }, r.error || (r.result?.problems || []).join(" · ") || r.verdict);
+    return h("tr", {}, h("td", {}, h("b", {}, n)), h("td", {}, what));
+  });
+  const waiting = seq.status === "running" ? seq.robots.filter(n => !seq.results[n]).map(n => h("tr", {}, h("td", {}, n), h("td", { class: "muted" }, "waiting"))) : [];
+  return h("table", { class: "seq" }, rows, waiting);
+}
+function fwFold(mport, dom) {
+  const fw = status?.host?.firewall, bad = fw && fw.ok === false;
+  const d = h("details", { class: "fold" }, h("summary", { class: bad ? "bad" : "" }, bad ? "Firewall: this PC drops the robots' and the phone's traffic" : "Robots running but not listed?"),
+    bad ? h("p", { class: "bad" }, fw.message) : h("p", {}, "Same Wi-Fi, same ROS_DOMAIN_ID everywhere, and the firewall of this PC must let ROS 2 through:"),
+    cmdBlock(CMD.firewall([mport])),
+    h("p", {}, "Keep the domain for every new terminal of this PC:"), cmdBlock(CMD.persistDomain(dom)));
+  d.open = !!bad;
+  return d;
+}
+function prepSteps() {
+  const s = status, cfg = serverCfg, w = s.world, hl = s.health;
+  const robots = cfg.robots.filter(r => r.enabled);
+  const d = s.discovery || { available: false, robots: [], unnamespaced: [] };
+  const seqs = s.sequences || {}, running = s.sequence && s.sequence.status === "running";
+  const dom = cfg.ros.domain_id ?? s.ros_domain_id ?? 0, mport = cfg.camera?.mobile?.port || 47800;
+  const steps = [];
+  const add = (id, title, state, detail, body) => steps.push({ id, title, state, detail, body });
+
+  // 1. ROS
+  if (s.bus.kind !== "ros2") add("ros", "Robots on the ROS network", "bad", "the middleware is not on ROS 2", () => [
+    s.bus.error ? h("p", { class: "bad" }, s.bus.error) : h("p", {}, "The middleware runs without ROS (loopback bus)."),
+    h("p", {}, "Stop it (Ctrl+C), then start it again with ROS 2 and the same ROS_DOMAIN_ID as the robots:"),
+    cmdBlock(CMD.startMiddleware(dom)),
+    fwFold(mport, dom)]);
+  else {
+    const mine = d.robots.filter(r => r.configured && r.enabled), on = mine.filter(r => r.status === "listening").length;
+    const fresh = d.robots.filter(r => r.status === "new"), wrong = d.robots.filter(r => r.status === "mismatch" || r.status === "type_mismatch");
+    const ok = mine.length && on === mine.length && !wrong.length && !d.unnamespaced.length && s.host?.firewall?.ok !== false;
+    const parts = [`${on}/${mine.length} robots listening`]; if (fresh.length) parts.push(`${fresh.length} new`); if (d.unnamespaced.length) parts.push("a driver without namespace");
+    add("ros", "Robots on the ROS network", ok && !fresh.length ? "ok" : on || fresh.length ? "warn" : "bad", parts.join(", ") + ` · ROS_DOMAIN_ID ${s.ros_domain_id}`, () => [
+      h("p", {}, "On each robot, same ROS_DOMAIN_ID, start its driver in a namespace named after the robot. For an AlphaBot2:"),
+      cmdFixed("On each robot (Raspberry Pi, Linux)", `source /opt/ros/${status.host?.ros_distro || "jazzy"}/setup.bash\nexport ROS_DOMAIN_ID=${dom}\npython3 alphabot2_wheels.py --ros-args -r __ns:=/robot1      # robot2, robot3… on the others`),
+      h("p", { class: "note" }, "They appear below within a second. Nothing to configure: the middleware sends to what each driver listens to."),
+      fwFold(mport, dom),
+      h("div", { class: "rosrobots", id: "prep-ros" }),
+      fresh.length ? h("div", { class: "row" }, h("button", { class: "primary", disabled: dirty, onclick: () => rosAction(async () => {
+        for (const r of fresh) await api("POST", "/api/discovery/adopt", { name: r.name });
+      }, () => toast(`${fresh.length} robot(s) added. Their tags are found at the Pairing step.`)) }, `Add the ${fresh.length} new robot${fresh.length > 1 ? "s" : ""}`)) : ""]);
+  }
+  // 2. camera
+  const q = s.checks ? s.checks.overall : "unknown";
+  const sim = (s.cameras || []).some(c => (c.source || "").trim().toLowerCase() === "synthetic");
+  add("camera", "Camera", sim ? "bad" : !hl.camera_ok ? "bad" : q === "bad" ? "warn" : "ok",
+    sim ? "simulated camera: pick the real one" : hl.camera_ok ? `${fmt(hl.fps, 0)} fps` + (q === "bad" ? ", image quality to fix" : "") : (hl.camera_error || "no image"), () => [
+      h("p", {}, "Phone camera: open the Tango Camera app on the same Wi-Fi, it finds the middleware on its own. The whole table must be in view, seen from above if possible."),
+      h("div", { class: "row" }, h("button", { onclick: () => openPanel("camera") }, "Camera settings and checks"))]);
+  // 3. field
+  const missing = w.world_tags_expected.filter(i => !w.world_tags_visible.includes(i));
+  add("field", "Field corners", w.valid && !missing.length ? "ok" : w.valid ? "warn" : "bad",
+    w.valid ? (missing.length ? `located, but tags ${missing.join(", ")} not seen` : `located from ${w.world_tags_visible.length} tags`) : `${w.world_tags_visible.length} of ${w.world_tags_expected.length} corner tags seen`, () => [
+      h("p", {}, "Lay one boundary tag flat at each corner of the table. The middleware takes the 4 tags nearest the image corners and proposes them."),
+      h("div", { class: "row" }, h("button", { onclick: () => openPanel("setup", "sec-world") }, "Propose the corners"),
+        h("button", { class: "ghost", onclick: () => openPanel("setup", "sec-print") }, "Print the tags"))]);
+  // 4. pairing
+  const seen = robots.filter(r => r.tag_id >= 0 && w.robots[r.name]?.visible);
+  const pi = seqs.identify, piDone = pi && pi.status === "done", piBad = piDone && Object.values(pi.results).some(r => r.verdict === "failed");
+  add("pairing", "Which tag is on which robot", robots.length && seen.length === robots.length && piDone && !piBad ? "ok" : pi?.status === "running" ? "run" : seen.length ? "warn" : "bad",
+    pi?.status === "running" ? `checking ${pi.current || ""}…` : piDone ? (piBad ? "some robots did not move" : `${seen.length}/${robots.length} checked`) : `${seen.length}/${robots.length} with a tag in view, not checked yet`, () => [
+      h("p", {}, "A robot does not know its tag. Stick one tag on each robot, FRONT arrow forward, anywhere: the middleware turns each robot in place in turn and keeps the tag that turned. Two robots swapped on the table get their tags swapped back."),
+      h("div", { class: "row" }, h("button", { class: "primary", disabled: running || dirty, onclick: () => startSeq("identify") }, piDone ? "Check again" : "Check every pairing"),
+        running && s.sequence.kind === "identify" ? h("button", { class: "ghost", onclick: () => api("DELETE", "/api/sequence") }, "Stop") : ""),
+      seqTable(pi, "identify")]);
+  // 5. calibration
+  const calibrated = robots.filter(r => r.calibration && r.calibration.calibrated_at);
+  const calJob = Object.entries(s.control.robots).find(([, c]) => c.calibration_job && c.calibration_job.status === "running" && !["identify", "check"].includes(c.calibration_job.procedure));
+  const nextCal = robots.find(r => !(r.calibration && r.calibration.calibrated_at));
+  add("calibration", "Calibration", robots.length && calibrated.length === robots.length ? "ok" : calJob ? "run" : calibrated.length ? "warn" : "bad",
+    calJob ? `${calJob[0]}: ${calJob[1].calibration_job.phase}` : `${calibrated.length}/${robots.length} calibrated`, () => [
+      h("p", {}, "Measures how each robot really moves (dead zones, speed, wheel base, a weak or reversed wheel), about a minute per robot. Charged batteries, 50 cm free around the robot, on the floor of the demo."),
+      h("div", { class: "row" },
+        nextCal ? h("button", { class: "primary", disabled: !!calJob || running || dirty, onclick: () => api("POST", `/api/robots/${nextCal.name}/calibrate`, { procedure: "full" }).catch(e => toast(e.message, true)) }, `Calibrate ${nextCal.name}`) : "",
+        calJob ? h("button", { class: "ghost", onclick: () => api("DELETE", `/api/robots/${calJob[0]}/calibrate`) }, "Stop") : "",
+        h("button", { class: "ghost", onclick: () => openPanel("calibration") }, "Details")),
+      h("p", { class: "note" }, robots.map(r => `${r.name} ${r.calibration?.calibrated_at ? "✓" : "–"}`).join(" · "))]);
+  // 6. motion test
+  const mc = s.sequences?.check, mcDone = mc && mc.status === "done", mcOk = mcDone && Object.values(mc.results).every(r => r.verdict === "ok") && robots.every(r => mc.results[r.name]);
+  add("motion", "Motion test", mcOk ? "ok" : mc?.status === "running" ? "run" : mcDone ? "bad" : "warn",
+    mc?.status === "running" ? `testing ${mc.current || ""}…` : mcDone ? (mcOk ? "every robot goes forward and turns left as asked" : "problems found") : "not run yet", () => [
+      h("p", {}, "Each robot in turn goes forward a little, turns left, and comes back. The camera checks it went where it was told: this finds a tag stuck backwards or sideways, swapped or reversed wheels, a robot that does not move."),
+      h("div", { class: "row" }, h("button", { class: "primary", disabled: running || dirty, onclick: () => startSeq("check") }, mcDone ? "Test again" : "Test every robot"),
+        running && s.sequence.kind === "check" ? h("button", { class: "ghost", onclick: () => api("DELETE", "/api/sequence") }, "Stop") : ""),
+      seqTable(mc, "check")]);
+  // 7. homes
+  const homed = robots.filter(r => r.home);
+  add("homes", "Start positions (optional)", robots.length && homed.length === robots.length ? "ok" : "warn", `${homed.length}/${robots.length} set`, () => [
+    h("p", {}, "Where each robot starts a run. Put a robot on its spot, select it on the scene, then Set home here. GAMA can also place them itself."),
+    h("div", { class: "row" }, h("button", { disabled: !homed.length, onclick: () => api("POST", "/api/place", {}).catch(e => toast(e.message, true)) }, "Send all robots home"))]);
+  // 8. GAMA
+  const gamaOn = s.gama.last_request_age !== null && s.gama.last_request_age < 2;
+  add("gama", "GAMA", gamaOn ? "ok" : s.gama.publishers_on_requests > 0 ? "warn" : "bad",
+    gamaOn ? "requests arriving" : s.gama.publishers_on_requests > 0 ? "GAMA connected, not running" : "no GAMA on ROS", () => [
+      h("p", {}, "Open docs/gama/tango_demo.gaml and, before running the experiment \"demo\", set its parameters:"),
+      h("ul", {},
+        h("li", {}, "ROS domain: ", h("b", {}, String(dom)), ". The GAMA plugin ignores the ROS_DOMAIN_ID variable: a model joins the domain it is given, 0 otherwise."),
+        h("li", {}, "robot_names, in the model: ", h("b", {}, robots.map(r => r.name).join(", ") || "–"), ". A robot listed but switched off holds the start forever.")),
+      h("p", { class: "note" }, "Stop all (Space) stops every robot at any time.")]);
+  // 9. ready
+  const required = steps.filter(x => x.id !== "homes");
+  const ready = required.every(x => x.state === "ok");
+  add("ready", "Ready for the demo", ready ? "ok" : "warn", ready ? "everything checked" : `${required.filter(x => x.state !== "ok").length} step(s) left`, () => [
+    h("p", {}, ready ? "Everything was tested. Present mode shows the scene alone, for a projector." : "The steps above that are not green still need a look. You can present anyway."),
+    h("div", { class: "row" }, h("button", { class: ready ? "primary" : "", onclick: () => { openPanel(""); setMode("present"); } }, "Present"))]);
+  return steps;
+}
+let prepKey = "";
+function renderPrep() {
+  const ol = $("#prep"); if (!ol || !status || !serverCfg) return;
+  const steps = prepSteps();
+  const cur = steps.find(x => x.id === prepOpen) || steps.find(x => x.state !== "ok") || steps[steps.length - 1];
+  const s = status;
+  // rebuild only when what the open step shows changes; the live numbers of the headers (fps, counts) are
+  // patched in place, so a command can be selected and a fold stays open
+  const jobs = Object.entries(s.control.robots).map(([n, c]) => [n, c.calibration_job && c.calibration_job.procedure, c.calibration_job && c.calibration_job.status]);
+  const body = [cur.id, cur.state, s.sequences, s.sequence?.status, s.bus.kind, s.bus.error, s.host?.firewall?.ok, jobs,
+    (s.discovery?.robots || []).filter(r => r.status === "new").map(r => r.name),
+    serverCfg.robots.map(r => [r.name, r.tag_id, r.enabled, !!r.home, r.calibration?.calibrated_at]), dirty];
+  const key = JSON.stringify([steps.map(x => [x.id, x.state]), body]);
+  if (key !== prepKey && !interacting(ol)) {
+    prepKey = key;
+    keepFolds(ol, () => {
+      ol.innerHTML = "";
+      steps.forEach((x, i) => {
+        const open = x === cur;
+        const head = h("button", { class: "prep-head", "aria-expanded": String(open), onclick: () => { prepOpen = open ? "__none" : x.id; prepKey = ""; renderPrep(); } },
+          h("span", { class: "num" }, String(i + 1)), h("span", { class: "dot " + (x.state === "run" ? "warn" : x.state) }), h("b", {}, x.title), h("span", { class: "detail" }, x.detail));
+        ol.append(h("li", { class: "prep-step " + x.state + (open ? " open" : ""), "data-step": x.id }, head, open ? h("div", { class: "prep-body" }, ...[].concat(x.body())) : ""));
+      });
+    });
+  } else {
+    for (const x of steps) {
+      const d = ol.querySelector(`[data-step="${x.id}"] .prep-head .detail`);
+      if (d && d.textContent !== x.detail) d.textContent = x.detail;
+    }
+  }
+  const rb = $("#prep-ros"); if (rb) renderRosRobots(rb, null);
+  const left = steps.filter(x => x.id !== "homes" && x.id !== "ready" && x.state !== "ok").length;
+  $("#pip-prep").hidden = !left;
+}
+$("#openprep").addEventListener("click", () => openPanel("prep"));
 function renderIdentTable() {
   const t = $("#identtable"); if (!serverCfg) return;
   if (t.contains(document.activeElement)) return; // don't disturb manual typing
-  t.innerHTML = "";
-  t.append(h("tr", {}, ["Robot", "Tag", "Seen", "", "Manual entry", "Last identification"].map(x => h("th", {}, x))));
+  const rows = [h("tr", {}, ["Robot", "Tag", "Seen", "", "Manual entry", "Last identification"].map(x => h("th", {}, x)))];
   for (const r of serverCfg.robots) {
     const c = status?.control?.robots?.[r.name]; const w = status?.world?.robots?.[r.name];
     const j = c?.calibration_job; const isIdent = j && j.procedure === "identify";
@@ -567,7 +903,7 @@ function renderIdentTable() {
     let last = "";
     if (isIdent) last = h("span", { class: j.status === "done" ? "ok" : j.status === "running" ? "warn" : "bad" },
       j.status === "running" ? `running (${j.phase})` : j.status === "done" ? `found tag #${j.result.tag_id}` : (j.error || j.status));
-    t.append(h("tr", {},
+    rows.push(h("tr", {},
       h("td", {}, h("b", {}, r.name)),
       h("td", {}, r.tag_id >= 0 ? "#" + r.tag_id : h("span", { class: "warn" }, "unassigned")),
       h("td", {}, h("span", { class: "dot " + (w?.visible ? "ok" : "bad") })),
@@ -578,6 +914,7 @@ function renderIdentTable() {
       } }, "OK")),
       h("td", { class: "small" }, last)));
   }
+  setKids(t, rows);
 }
 async function startIdentify(name) {
   if (dirty) throw new Error("Apply the pending changes first.");
@@ -696,8 +1033,21 @@ function renderSteps() {
       "Fix the red lines of the setup checks: light, glare, tag size, focus."],
     ["Robots seen by the camera", "assign", st(robots.length && seen.length === robots.length, seen.length), `${seen.length}/${robots.length} visible`,
       "Stick a tag on each robot (FRONT arrow forward). Setup, Robots and their tags: Identify finds which tag is on which robot."],
-    ["Robots listening on ROS", "network", s.bus.kind !== "ros2" ? "warn" : st(known.length && online.length === known.length, online.length), s.bus.kind !== "ros2" ? "no ROS 2 (loopback bus)" : `${online.length}/${known.length} with a subscriber on their command topic`,
-      "Start the robots' ROS nodes; same ROS_DOMAIN_ID as the middleware."],
+    (() => {
+      if (s.bus.kind !== "ros2") return ["Robots listening on ROS", "assign", "warn", "no ROS 2 (loopback bus)", "Start the middleware where ROS 2 is sourced, with --bus ros2."];
+      const d = s.discovery || { robots: [], unnamespaced: [] }, mine = d.robots.filter(r => r.configured && r.enabled);
+      const by = k => d.robots.filter(r => r.status === k).length, wrong = by("mismatch") + by("type_mismatch"), fresh = by("new");
+      const nOn = d.available ? mine.filter(r => r.status === "listening").length : online.length, nAll = d.available ? mine.length : known.length;
+      const parts = [`${nOn}/${nAll} listening`];
+      if (wrong) parts.push(`${wrong} on another topic`);
+      if (fresh) parts.push(`${fresh} new robot${fresh > 1 ? "s" : ""} found`);
+      if (d.unnamespaced.length) parts.push("a driver without namespace");
+      const how = d.unnamespaced.length ? `${d.unnamespaced.map(u => u.nodes.join(", ")).join(", ")} listens on ${d.unnamespaced.map(u => u.topic).join(", ")}: restart it with --ros-args -r __ns:=/<robot name>.`
+        : wrong ? "Setup, Robots and their tags: one click points the robot at the topic its driver listens to."
+        : fresh ? "Setup, Robots and their tags: add the new robots found on ROS."
+        : `Start each robot's driver in the robot's namespace, same ROS_DOMAIN_ID (${s.ros_domain_id}) as the middleware.`;
+      return ["Robots listening on ROS", "assign", st(nAll && nOn === nAll && !wrong && !d.unnamespaced.length, nOn), parts.join(", "), how];
+    })(),
     (() => { const rank = { ok: 0, unknown: 1, warn: 2, bad: 3 };
       const p = s.checks && s.checks.checks.filter(c => c.id === "parallax" || c.id.endsWith(".parallax")).sort((a, b) => rank[b.status] - rank[a.status])[0];
       const st2 = !p || p.status === "unknown" ? "warn" : p.status;
@@ -713,12 +1063,13 @@ function renderSteps() {
   const key = JSON.stringify(steps.map(x => [x[2], x[3]]));
   if (key === stepsKey) return;
   stepsKey = key;
-  const ol = $("#steps"); ol.innerHTML = "";
+  const ol = $("#steps"), items = [];
   for (const [title, tab, state, detail, how] of steps) {
-    ol.append(h("li", { class: "step " + state, tabindex: "0", role: "button", onclick: () => goStep(tab), onkeydown: e => { if (e.key === "Enter") goStep(tab); } },
+    items.push(h("li", { class: "step " + state, tabindex: "0", role: "button", onclick: () => goStep(tab), onkeydown: e => { if (e.key === "Enter") goStep(tab); } },
       h("span", { class: "dot " + state, "aria-label": state === "ok" ? "done" : state === "warn" ? "to check" : "to do" }), h("b", {}, title), h("span", { class: "detail" }, detail),
       state !== "ok" ? h("div", { class: "how" }, how) : null));
   }
+  setKids(ol, items);
 }
 $("#placeall").addEventListener("click", async () => {
   try { const r = await api("POST", "/api/place", {}); $("#placeinfo").textContent = "placing " + r.placing.join(", "); }
@@ -879,14 +1230,11 @@ function renderChecks() {
   if (key === checksKey) return;
   checksKey = key;
   for (const t of $$("[data-checks]")) {
-    t.innerHTML = "";
-    if (!r.checks.length) { t.append(h("tr", {}, h("td", { class: "muted" }, "waiting for frames…"))); continue; }
-    for (const c of r.checks) {
-      t.append(h("tr", {},
-        h("td", {}, h("span", { class: "dot " + (c.status === "unknown" ? "" : c.status) }), c.label),
-        h("td", { class: c.status === "ok" ? "" : c.status }, c.value),
-        h("td", { class: "muted small" }, c.advice || "")));
-    }
+    if (!r.checks.length) { setKids(t, [h("tr", {}, h("td", { class: "muted" }, "waiting for frames…"))]); continue; }
+    setKids(t, r.checks.map(c => h("tr", {},
+      h("td", {}, h("span", { class: "dot " + (c.status === "unknown" ? "" : c.status) }), c.label),
+      h("td", { class: c.status === "ok" ? "" : c.status }, c.value),
+      h("td", { class: "muted small" }, c.advice || ""))));
   }
 }
 
@@ -899,7 +1247,9 @@ function renderMobile() {
   const key = JSON.stringify([src, m && [m.running, m.error, m.https_error, m.pairing_code, m.require_code, m.web, m.app,
     m.client && [m.client.name, m.client.address, Math.round(m.client.fps), m.client.width, JSON.stringify(m.client.stats)],
     (m.cameras || []).map(c => [c.camera, c.device, c.client && [c.client.name, Math.round(c.client.fps)]])]]);
-  if (key === mobileKey) return;
+  if (key === mobileKey || interacting(box)) return;
+  const folds = new Set([...box.querySelectorAll("details[open] > summary")].map(x => x.textContent));
+  setTimeout(() => box.querySelectorAll("details > summary").forEach(x => { if (folds.has(x.textContent)) x.parentElement.open = true; }), 0);
   mobileKey = key; box.innerHTML = "";
   if (src !== "mobile") {
     box.append(h("p", { class: "muted small" }, "An Android phone (Tango Camera app) or an iPhone (web page) can be the camera. ",
@@ -946,9 +1296,22 @@ function renderMobile() {
   box.append(h("div", { class: "row" },
     h("button", { class: "ghost", onclick: async () => { if (confirm("Phones already paired will have to pair again. Continue?")) { await api("POST", "/api/mobile/new_code"); await loadConfig(true); } } }, "New code"),
     c ? h("button", { class: "ghost", onclick: () => api("POST", "/api/mobile/disconnect") }, "Disconnect the phone") : null));
-  box.append(h("p", { class: "muted small" }, "The quick settings above are applied to the phone at once; the rest is under Main camera settings → Advanced settings → mobile, below. ",
-    "Windows: allow Python through the firewall (private network) for ports ", `${m.port}${m.https_port ? " and " + m.https_port : ""} (TCP + UDP).`));
+  box.append(h("p", { class: "muted small" }, "The quick settings above are applied to the phone at once; the rest is under Main camera settings → Advanced settings → mobile, below."),
+    h("details", { class: "fold" }, h("summary", {}, "The phone does not find the middleware?"),
+      h("p", { class: "small" }, "Same Wi-Fi (a guest network often isolates devices), and the firewall of this PC must let Python receive:"),
+      cmdBlock(CMD.firewall([m.port, m.https_port].filter(Boolean)))));
 }
+// simulation: an explicit switch, never a default; turning it off goes back to the camera used before
+$("#simtoggle").addEventListener("change", async e => {
+  const on = e.target.checked;
+  if (dirty && !confirm("Unapplied changes will be saved too. Continue?")) { e.target.checked = !on; return; }
+  let prev = "mobile"; try { prev = localStorage.getItem("simPrev") || "mobile"; } catch {}
+  if (on) { try { localStorage.setItem("simPrev", draft.camera.source); } catch {} }
+  draft.camera.source = on ? "synthetic" : (prev.trim().toLowerCase() === "synthetic" ? "mobile" : prev);
+  markDirty();
+  try { await applyDraft(true); toast(on ? "Simulation on: nothing shown is real." : `Simulation off: camera source ${draft.camera.source}.`); }
+  catch (err) { toast(err.message, true); }
+});
 $("#apply").addEventListener("click", () => applyDraft(false));
 $("#applysave").addEventListener("click", () => applyDraft(true));
 $("#revert").addEventListener("click", async () => {
@@ -993,6 +1356,7 @@ const logicalOf = (x, y) => {
 const unitScale = () => { const M = status?.world?.physical_to_logical; return M ? Math.hypot(M[0][0], M[1][0]) : 1; };
 const headingUnit = () => (status?.world?.logical?.heading_unit === "rad" ? " rad" : "°");
 const fmtH = v => v == null ? "–" : headingUnit() === "°" ? `${(((v % 360) + 360) % 360).toFixed(0)}°` : `${v.toFixed(2)} rad`;
+const outType = rc => status?.outputs?.[rc.name]?.type || rc.output.type; // 'auto' resolved by the middleware
 const enabledRobots = () => (serverCfg?.robots || []).filter(r => r.enabled);
 
 // ---------------------------------------------------------------- panels
@@ -1013,8 +1377,9 @@ function openPanel(name, anchor) {
   });
   if (currentPanel) $("#drawer-title").textContent = $("#panel-" + currentPanel).dataset.title;
   if (currentPanel === "expert") { loadNetwork().catch(() => {}); loadControllers().catch(() => {}); }
-  if (currentPanel === "setup") { prefillWorldDims(); renderIdentTable(); stepsKey = ""; renderSteps(); }
+  if (currentPanel === "setup") { prefillWorldDims(); renderIdentTable(); $("#rosrobots")._k = ""; renderRosRobots(); stepsKey = ""; renderSteps(); }
   if (currentPanel === "calibration") renderCalibrationPanel(true);
+  if (currentPanel === "prep") { prepKey = ""; renderPrep(); }
   if (currentPanel === "camera") { mobileKey = ""; camKey = ""; renderMobile(); renderCameraTable(); }
   updateVideo();
   history.replaceState(null, "", currentPanel ? `#${currentPanel}${anchor ? "/" + anchor : ""}` : location.pathname);
@@ -1044,7 +1409,7 @@ function streamUrl() { return "/api/stream.mjpg" + (previewCamera ? "?camera=" +
 function updateVideo() {
   const camPanel = currentPanel === "camera";
   const show = layers.video || camPanel;
-  const big = show && (videoBig || camPanel);
+  const big = show && (camPanel ? camBig : videoBig);
   const img = $("#video"), want = show ? streamUrl() : "";
   if ((img.dataset.src || "") !== want) {
     img.dataset.src = want;
@@ -1052,8 +1417,46 @@ function updateVideo() {
   }
   $("#pipbox").hidden = !show;
   $("#stage").classList.toggle("videobig", big);
+  placeInset();
   Scene.invalidate(); drawScene();
 }
+// the small window: the video thumbnail, or the plan when the video is large. Dragged by its bar, the place
+// kept per window (pixels from the top left of the scene)
+let camBig = true;  // the camera panel shows the video large, until swapped
+const insetPos = (() => { try { return JSON.parse(localStorage.getItem("insetPos") || "{}"); } catch { return {}; } })();
+function insetEl() { return $("#stage").classList.contains("videobig") ? [$("#planwrap"), "plan"] : [$("#pipbox"), "video"]; }
+function placeInset() {
+  const [el, key] = insetEl(), other = el.id === "planwrap" ? $("#pipbox") : $("#planwrap");
+  for (const k of ["left", "top", "right", "bottom"]) other.style[k] = "";
+  const p = insetPos[key], st = $("#stage").getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (!p || !st.width) { for (const k of ["left", "top", "right", "bottom"]) el.style[k] = ""; return; }
+  // kept inside the scene when the window is resized
+  el.style.left = Math.max(0, Math.min(p.x, st.width - r.width)) + "px"; el.style.top = Math.max(0, Math.min(p.y, st.height - r.height)) + "px";
+  el.style.right = el.style.bottom = "auto";
+}
+function dragBy(handle, key) {
+  handle.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || e.target.closest("button")) return;
+    const [el, k] = insetEl(); if (k !== key) return;
+    const st = $("#stage").getBoundingClientRect(), r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    handle.setPointerCapture(e.pointerId); el.classList.add("dragging"); e.preventDefault();
+    const move = ev => {
+      const x = Math.max(0, Math.min(ev.clientX - st.left - dx, st.width - r.width)), y = Math.max(0, Math.min(ev.clientY - st.top - dy, st.height - r.height));
+      insetPos[key] = { x, y }; placeInset();
+    };
+    const up = () => {
+      handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up);
+      el.classList.remove("dragging"); try { localStorage.setItem("insetPos", JSON.stringify(insetPos)); } catch {}
+      Scene.invalidate(); drawScene();
+    };
+    handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", up); handle.addEventListener("pointercancel", up);
+  });
+  // double-click: back to its corner
+  handle.addEventListener("dblclick", e => { if (e.target.closest("button")) return; delete insetPos[key]; try { localStorage.setItem("insetPos", JSON.stringify(insetPos)); } catch {} placeInset(); });
+}
+dragBy($("#pipbox figcaption"), "video");
+dragBy($("#planbar"), "plan");
+addEventListener("resize", placeInset);
 function setLayer(k, on) {
   layers[k] = on;
   $$(`.layer[data-layer="${k}"]`).forEach(b => b.setAttribute("aria-pressed", String(on)));
@@ -1061,7 +1464,9 @@ function setLayer(k, on) {
   if (k === "video") updateVideo(); else { Scene.invalidate(); drawScene(); }
 }
 $$(".layer").forEach(b => b.addEventListener("click", () => setLayer(b.dataset.layer, !layers[b.dataset.layer])));
-$("#swapvideo").addEventListener("click", () => { videoBig = !videoBig; updateVideo(); });
+function swapVideo() { if (currentPanel === "camera") camBig = !camBig; else videoBig = !videoBig; updateVideo(); }
+$("#swapvideo").addEventListener("click", swapVideo);
+$("#swapplan").addEventListener("click", swapVideo);
 $("#video").addEventListener("error", () => { $("#videoinfo").textContent = "no image"; });
 
 // ---------------------------------------------------------------- scene
@@ -1124,8 +1529,8 @@ function sentence() {
     : `${w.world_tags_visible.length} of ${w.world_tags_expected.length} boundary tags seen`);
   if (hl.camera_ok) parts.push(`${fmt(hl.fps, 0)} fps`);
   parts.push(gamaOn ? "GAMA running" : s.gama.last_request_age !== null ? "GAMA silent" : "GAMA not connected");
-  const el = $("#sentence"); el.innerHTML = "";
-  el.append(h("b", { class: cls }, lead), ...parts.map(p => h("span", {}, p)));
+  const el = $("#sentence");
+  setKids(el, [h("b", { class: cls }, lead), ...parts.map(p => h("span", {}, p))]);
   if (missing.length && w.valid) el.title = "Boundary tags not seen now: " + missing.join(", ");
   document.title = `${lead} · Tango middleware`;
 }
@@ -1145,6 +1550,23 @@ function renderAlerts() {
         act: ["Show", () => selectRobot(r.name)] });
     }
   }
+  if (s.bus.error) list.push({ k: "bus", cls: "bad", text: `Not on ROS 2: ${s.bus.error}`, act: ["How to fix", () => { prepOpen = "ros"; openPanel("prep"); }] });
+  if ((s.cameras || []).some(c => (c.source || "").trim().toLowerCase() === "synthetic"))
+    list.push({ k: "sim", cls: "warn", text: "Simulated camera: the image, the tags and the robots shown are not real.", act: ["Camera", () => openPanel("camera")] });
+  const fw = s.host && s.host.firewall;
+  if (fw && fw.ok === false) list.push({ k: "fw", cls: "bad", text: fw.message + " The phone stays on “Looking for the middleware” and robots are not seen on ROS.",
+    act: ["How to fix", () => { prepOpen = "ros"; openPanel("prep"); }] });
+  const d = s.discovery;
+  if (d && d.available) {
+    for (const u of d.unnamespaced) list.push({ k: "ns:" + u.topic, cls: "bad",
+      text: `${u.nodes.join(", ")} listens on ${u.topic} without a namespace: every robot would get the same commands.`, act: ["Fix", () => openPanel("setup", "sec-assign")] });
+    for (const r of d.robots.filter(r => (r.status === "mismatch" || r.status === "type_mismatch") && r.enabled))
+      list.push({ k: "ros:" + r.name, cls: "warn", text: `${r.name}'s driver listens on another ${r.status === "mismatch" ? "topic" : "message type"} than the one the middleware sends to.`,
+        act: r.suggestion ? ["Follow the driver", () => rosFix(r.name)] : ["Show", () => openPanel("setup", "sec-assign")] });
+    const fresh = d.robots.filter(r => r.status === "new");
+    if (fresh.length) list.push({ k: "new:" + fresh.map(r => r.name).join(","), cls: "",
+      text: `New robot${fresh.length > 1 ? "s" : ""} on ROS: ${fresh.map(r => r.name).join(", ")}.`, act: ["Add…", () => openPanel("setup", "sec-assign")] });
+  }
   const box = $("#alerts");
   const key = list.map(a => a.k).join("|");
   if (key !== alertsKey) {
@@ -1153,6 +1575,7 @@ function renderAlerts() {
       a.act ? h("button", { class: "ghost small", onclick: a.act[1] }, a.act[0]) : null));
   } else list.forEach(a => { const p = box.querySelector(`[data-k="${CSS.escape(a.k)}"] p`); if (p && p.textContent !== a.text) p.textContent = a.text; });
   $("#pip-camera").hidden = s.health.camera_ok && !(s.checks && s.checks.overall === "bad");
+  $("#video").classList.toggle("stale", !s.health.camera_ok || !s.health.fps);  // the browser keeps the last frame
 }
 
 function pushEvent(text, cls = "") {
@@ -1167,6 +1590,7 @@ function diffEvents() {
     gama: s.gama.last_request_age !== null && s.gama.last_request_age < 2, robots: {}, jobs: {} };
   for (const [n, o] of Object.entries(w.robots)) cur.robots[n] = { v: o.visible, age: o.age };
   for (const [n, c] of Object.entries(s.control.robots)) cur.jobs[n] = c.calibration_job ? `${c.calibration_job.procedure}:${c.calibration_job.status}` : "";
+  cur.ros = {}; for (const r of (s.discovery?.available ? s.discovery.robots : [])) cur.ros[r.name] = r.status;
   if (prev) {
     if (cur.estop !== prev.estop) pushEvent(cur.estop ? "Emergency stop engaged" : "Emergency stop released", cur.estop ? "bad" : "");
     if (cur.cam !== prev.cam) pushEvent(cur.cam ? "Camera image back" : "Camera image lost", cur.cam ? "" : "bad");
@@ -1183,6 +1607,16 @@ function diffEvents() {
       if (st === "done") pushEvent(`${n}: ${proc === "identify" ? "identification" : "calibration"} done`);
       if (st === "failed") pushEvent(`${n}: ${proc === "identify" ? "identification" : "calibration"} failed`, "bad");
       if (st === "running") pushEvent(`${n}: ${proc === "identify" ? "identification" : "calibration (" + proc + ")"} started`);
+    }
+    if (s.discovery?.available && prev.ros) {
+      for (const [n, st] of Object.entries(cur.ros)) {
+        const was = prev.ros[n]; if (was === st) continue;
+        if (st === "listening") pushEvent(`${n}: driver listening on ROS`);
+        else if (st === "new") pushEvent(`New robot on ROS: ${n}`);
+        else if (st === "offline" && was) pushEvent(`${n}: driver left ROS`, "bad");
+        else if (st === "mismatch" || st === "type_mismatch") pushEvent(`${n}: driver ${ROS_STATE[st][1]}`, "warn");
+      }
+      for (const n of Object.keys(prev.ros)) if (!(n in cur.ros) && prev.ros[n] === "new") pushEvent(`${n} left ROS`);
     }
   } else pushEvent("Connected to the middleware");
   prev = cur;
@@ -1271,8 +1705,8 @@ function renderInspector() {
       set("dot", "", st.cls || "idle"); set("state", r.enabled ? st.text : "Disabled", st.cls);
       set("pos", o && o.ever_seen ? `${o.logical.x.toFixed(0)}, ${o.logical.y.toFixed(0)}` : "");
     }
-    const w = status.world, kv = $("#fieldkv"); kv.innerHTML = "";
-    const row = (k, v, cls) => kv.append(h("dt", {}, k), h("dd", { class: cls || "" }, v));
+    const w = status.world, kv = $("#fieldkv"), kvs = [];
+    const row = (k, v, cls) => kvs.push(h("dt", {}, k), h("dd", { class: cls || "" }, v));
     row("Field", w.valid ? `located, ±${fmt((w.reprojection_error || 0) * 1000, 0)} mm` : "not located", w.valid ? "" : "warn");
     const missing = w.world_tags_expected.filter(i => !w.world_tags_visible.includes(i));
     row("Boundary tags", `${w.world_tags_visible.length} of ${w.world_tags_expected.length} seen${missing.length ? " · missing " + missing.join(", ") : ""}`, missing.length ? "warn" : "");
@@ -1280,6 +1714,7 @@ function renderInspector() {
     row("GAMA", status.gama.last_request_age !== null ? `last request ${fmt(status.gama.last_request_age, 1)} s ago` : "no request yet");
     row("ROS", status.bus.kind === "ros2" ? "ROS 2" : "no ROS 2 (loopback)", status.bus.kind === "ros2" ? "" : "warn");
     if (w.unknown_tags.length) row("Unknown tags", w.unknown_tags.join(", "), "warn");
+    setKids(kv, kvs);
     return;
   }
   const n = selected, rc = serverCfg.robots.find(r => r.name === n);
@@ -1319,8 +1754,8 @@ function renderInspector() {
   const o = status.world.robots[n] || {}, c = status.control.robots[n] || {}, p = status.presence[n] || {};
   const st = robotState(n);
   const stEl = box.querySelector('[data-live="state"]'); stEl.textContent = rc && !rc.enabled ? "Disabled: tracked, never driven" : st.text; stEl.className = "state " + (st.cls || "");
-  const kv = box.querySelector('[data-live="kv"]'); kv.innerHTML = "";
-  const row = (k, v, cls) => kv.append(h("dt", {}, k), h("dd", { class: cls || "" }, v));
+  const kv = box.querySelector('[data-live="kv"]'), kvs = [];
+  const row = (k, v, cls) => kvs.push(h("dt", {}, k), h("dd", { class: cls || "" }, v));
   row("Position", o.ever_seen ? `${o.logical.x.toFixed(1)}, ${o.logical.y.toFixed(1)}` : "–");
   row("Heading", o.ever_seen ? fmtH(o.logical.heading) : "–");
   row("Speed", o.ever_seen ? `${(o.logical.speed || 0).toFixed(1)} u/s` : "–");
@@ -1334,10 +1769,13 @@ function renderInspector() {
     if (hm != null) row("Tag height", `${Math.abs(hm * 100) < 0.05 ? "0.0" : (hm * 100).toFixed(1)} cm, measured`);
   }
   if (rc?.home) row("Home", `${rc.home.x}, ${rc.home.y}${rc.home.heading != null ? " · " + fmtH(rc.home.heading) : ""}`);
-  row("Listening", p.known ? (p.online ? "yes, on ROS" : "no subscriber") : "n/a (no ROS)", p.known && !p.online ? "bad" : "");
+  const dr = (status.discovery?.robots || []).find(r => r.name === n);
+  if (dr && status.discovery.available) row("On ROS", dr.status === "listening" ? `listening · ${dr.nodes.join(", ")}` : (ROS_STATE[dr.status] || [, dr.status])[1], (ROS_STATE[dr.status] || [""])[0] === "ok" ? "" : (ROS_STATE[dr.status] || [""])[0]);
+  else row("Listening", p.known ? (p.online ? "yes, on ROS" : "no subscriber") : "n/a (no ROS)", p.known && !p.online ? "bad" : "");
   const cmd = c.command || {};
   row("Command", cmd.wheels ? `left ${fmt(cmd.wheels[0], 2)}, right ${fmt(cmd.wheels[1], 2)}` : cmd.linear !== undefined ? `forward ${fmt(cmd.linear, 2)}, turn ${fmt(cmd.angular, 2)}` : "–");
   if (c.controller_error) row("Controller", "error, see Expert", "bad");
+  setKids(kv, kvs);
   const hb = box.querySelector('[data-live="home"]'); if (hb) hb.disabled = !rc?.home;
 }
 function svgIcon(id) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "ic"); s.setAttribute("aria-hidden", "true"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#" + id); s.append(u); return s; }
@@ -1404,13 +1842,13 @@ async function loadCalRecord(name, force) {
   return calRecord;
 }
 function calCaption(rc) {
-  const c = rc.calibration || {}, wheels = rc.output.type === "wheels";
+  const c = rc.calibration || {}, wheels = outType(rc) === "wheels";
   if (!c.calibrated_at) return "Not calibrated yet: the robot uses default values, its moves will be approximate.";
   const when = new Date(c.calibrated_at); const d = isNaN(when) ? c.calibrated_at : when.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return `Calibrated ${d} · ` + (wheels ? `wheel base ${(c.wheel_base * 1000).toFixed(0)} mm · dead zone ${c.wheel_deadband.toFixed(2)}` : `dead zone ${c.linear_deadband.toFixed(2)} · drift ${(c.drift_per_meter * 180 / Math.PI).toFixed(1)}°/m`);
 }
 function modelFn(rc, kind) {
-  const c = rc.calibration || {}, wheels = rc.output.type === "wheels";
+  const c = rc.calibration || {}, wheels = outType(rc) === "wheels";
   if (kind === "linear") { const g = wheels ? c.wheel_gain : c.linear_gain, d = wheels ? c.wheel_deadband : c.linear_deadband; return u => Math.max(0, (u - d) / g); }
   if (wheels) { const g = c.wheel_gain, d = c.wheel_turn_deadband ?? c.wheel_deadband, b = c.wheel_base; return u => Math.max(0, (u - d) / g) * 2 / b; }
   return u => Math.max(0, (u - c.angular_deadband) / c.angular_gain);
@@ -1449,8 +1887,11 @@ const avg = a => (a && a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 function renderInspectorCal() {
   const box = $("#insp-cal"); if (!box || !selected) return;
   const rc = serverCfg.robots.find(r => r.name === selected); if (!rc) return;
-  box.innerHTML = "";
-  box.append(h("p", { class: "note" }, calCaption(rc)), ...calCharts(rc, calRecordFor === selected ? calRecord : null, true));
+  const rec = calRecordFor === selected ? calRecord : null;
+  const key = JSON.stringify([selected, calCaption(rc), rc.calibration, rec && [rec.status, rec.phase, rec.log?.length, rec.track?.length]]);
+  if (key === box._k) return;
+  box._k = key; box.innerHTML = "";
+  box.append(h("p", { class: "note" }, calCaption(rc)), ...calCharts(rc, rec, true));
 }
 
 let calKey = "";
@@ -1472,11 +1913,9 @@ async function renderCalibrationPanel(force) {
   const job = status?.control?.robots?.[calRobot]?.calibration_job;
   const running = job && job.status === "running" && job.procedure !== "identify";
   $("#calstart").disabled = !!running; $("#calcancel").disabled = !running;
-  const jb = $("#caljob"); jb.innerHTML = "";
-  if (job && job.procedure !== "identify") {
-    jb.append(h("p", { class: "jobline " + (job.status === "done" ? "ok" : job.status === "running" ? "warn" : "bad") },
-      job.status === "running" ? `Running: ${job.phase}…` : job.status === "done" ? "Last run finished and applied." : job.status === "cancelled" ? "Last run cancelled." : `Last run failed: ${job.error || ""}`));
-  }
+  const jb = $("#caljob");
+  setKids(jb, job && job.procedure !== "identify" ? [h("p", { class: "jobline " + (job.status === "done" ? "ok" : job.status === "running" ? "warn" : "bad") },
+    job.status === "running" ? `Running: ${job.phase}…` : job.status === "done" ? "Last run finished and applied." : job.status === "cancelled" ? "Last run cancelled." : `Last run failed: ${job.error || ""}`)] : []);
   const rec = await loadCalRecord(calRobot, force || running);
   const key = JSON.stringify([calRobot, rc.calibration, rec && [rec.status, rec.phase, rec.log?.length, rec.track?.length]]);
   if (key === calKey && !force) return;
@@ -1503,8 +1942,11 @@ async function pollStatus() {
   renderSteps();
   const stepsBad = $$("#steps .step").filter(li => !li.classList.contains("ok")).length;
   $("#pip-setup").hidden = !stepsBad;
-  if (currentPanel === "setup") renderIdentTable();
-  if (currentPanel === "camera") { renderMobile(); renderCameraTable(); }
+  if (currentPanel === "setup") { renderIdentTable(); renderRosRobots(); }
+  if (currentPanel === "prep") renderPrep();
+  else if (serverCfg) { try { $("#pip-prep").hidden = !prepSteps().filter(x => !["homes", "ready"].includes(x.id) && x.state !== "ok").length; } catch {} }
+  if (currentPanel === "camera") { renderMobile(); renderCameraTable();
+    const t = $("#simtoggle"); if (t && document.activeElement !== t && serverCfg) t.checked = (serverCfg.camera.source || "").trim().toLowerCase() === "synthetic"; }
   if (currentPanel === "calibration") renderCalibrationPanel(false);
   const vi = $("#videoinfo"); const cam = (status.cameras || []).find(c => c.name === (previewCamera || serverCfg.camera.name));
   vi.textContent = cam ? `${cam.name} · ${cam.error ? "no image" : fmt(cam.fps, 0) + " fps"}` : "camera";
@@ -1529,7 +1971,11 @@ async function pollStatus() {
   const hm = location.hash.match(/^#(\w+)(?:\/([\w-]+))?/);
   await pollStatus();
   setMode(m === "present" ? "run" : m);
-  if (hm && $("#panel-" + hm[1])) openPanel(hm[1], hm[2]); else updateVideo();
+  // first visit with nothing calibrated: start with the guided preparation
+  let seen = "1"; try { seen = localStorage.getItem("prepSeen") || ""; localStorage.setItem("prepSeen", "1"); } catch {}
+  if (hm && $("#panel-" + hm[1])) openPanel(hm[1], hm[2]);
+  else if (!seen && serverCfg && !serverCfg.robots.some(r => r.calibration && r.calibration.calibrated_at)) openPanel("prep");
+  else updateVideo();
   let s0 = ""; try { s0 = localStorage.getItem("selected") || ""; } catch {}
   if (s0) selectRobot(s0); else renderInspector();
   setInterval(pollStatus, 500);

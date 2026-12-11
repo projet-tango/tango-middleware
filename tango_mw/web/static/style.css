@@ -195,6 +195,17 @@ label { display: inline-flex; align-items: center; gap: 6px; }
 .stage.videobig > .pip img { flex: 1; aspect-ratio: auto; min-height: 0; height: 100%; }
 .stage.videobig .plan-wrap { inset: auto 14px 14px auto; width: 300px; height: 230px; z-index: 3; background: var(--bone); box-shadow: 0 6px 20px rgba(20, 20, 20, .25); border-radius: 3px; overflow: hidden; }
 .stage.videobig .layers { left: auto; right: 14px; }
+/* the small window (video, or the plan when the video is large) can be moved by its bar */
+.stage.videobig > .pip figcaption { justify-content: flex-start; gap: 8px; }  /* its swap button bottom left: the small plan is bottom right */
+.insetbar { display: none; }
+.stage.videobig .insetbar { display: flex; position: absolute; top: 0; left: 0; right: 0; z-index: 1; align-items: center; justify-content: space-between;
+  padding: 0 2px 0 8px; height: 28px; background: rgba(30, 30, 30, .72); color: #D9D5CC; font: 12px/1 var(--mono); }
+.stage.videobig .insetbar .icon { color: #fff; height: 26px; width: 26px; }
+.grip { cursor: grab; user-select: none; }
+.stage:not(.videobig) > .pip figcaption { cursor: grab; }
+.stage:not(.videobig) > .pip figcaption .grip { margin-right: 6px; }
+.stage.videobig > .pip figcaption .grip { display: none; }
+.stage .dragging { transition: none !important; cursor: grabbing; }
 
 /* scene marks: hairlines at 1 px, state by line weight and dash */
 .floor { fill: var(--floor); stroke: var(--ink); stroke-width: 1; }
@@ -426,3 +437,48 @@ body[data-mode="present"] .sentence { font-family: var(--display); font-size: cl
 body[data-mode="present"] .alerts { top: 14px; }
 .stage.videobig .alerts { right: 330px; }
 @media (max-width: 640px) { .alerts { top: auto; bottom: 10px; left: 10px; right: 10px; } .alert { font-size: 13px; } }
+
+/* robots on the ROS network */
+.rosrobots { display: grid; gap: 0; margin: 4px 0 10px; }
+.rosrow { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 4px 8px; padding: 8px 0; border-bottom: 1px solid var(--hair-soft); font-size: 14px; }
+.rosrow > .dot { margin-top: 5px; }
+.rosrow .note { margin-top: 2px; overflow-wrap: anywhere; }
+.rosrow code { font-size: 12px; }
+.rosrow .acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+@media (max-width: 520px) { .rosrow { grid-template-columns: auto 1fr; } .rosrow .acts { grid-column: 2; justify-content: flex-start; } }
+
+/* prepare a demo */
+.prep { list-style: none; margin: 0; padding: 0; }
+.prep-step { border-bottom: 1px solid var(--hair-soft); }
+.prep-head { appearance: none; background: none; border: 0; font: inherit; color: inherit; text-align: left; height: auto; width: 100%; display: grid; grid-template-columns: 22px 16px 1fr; gap: 2px 6px; align-items: baseline; padding: 10px 6px; cursor: pointer; border-radius: 3px; }
+.prep-head:hover { background: var(--bone); }
+.prep-head .num { font: 600 13px/1 var(--mono); color: var(--graphite); }
+.prep-head .dot { margin: 0; align-self: center; }
+.prep-head b { font-weight: 600; }
+.prep-step.ok .prep-head b { font-weight: 500; }
+.prep-head .detail { grid-column: 3; color: var(--graphite); font-size: 13px; }
+.prep-step.open .prep-head { background: var(--bone); }
+.prep-body { padding: 6px 6px 14px 44px; font-size: 14px; }
+.prep-body p { margin: 6px 0; max-width: 62ch; }
+.prep-body pre { background: var(--bone); padding: 8px 10px; border-radius: 3px; font-size: 12px; overflow-x: auto; margin: 6px 0; }
+.prep-step.run .prep-head .dot { animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .prep-step.run .prep-head .dot { animation: none; } }
+table.seq { margin: 8px 0; }
+table.seq td:first-child { width: 90px; }
+.prep-step.ok, .prep-step.warn, .prep-step.bad, .prep-step.run { color: var(--ink); }
+
+/* shell commands, one tab per platform */
+.cmd { position: relative; margin: 6px 0 10px; border: 1px solid var(--hair); border-radius: 3px; background: var(--bone); }
+.cmd-tabs { display: flex; gap: 2px; padding: 4px 4px 0; border-bottom: 1px solid var(--hair); }
+.cmd-tab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; height: auto; padding: 4px 8px 5px; font: 500 12px/1.2 var(--sans); color: var(--graphite); cursor: pointer; border-radius: 0; }
+.cmd-tab:hover { color: var(--ink); }
+.cmd-tab.on { color: var(--ink); border-bottom-color: var(--red-ink); }
+span.cmd-tab { cursor: default; }
+.cmd-host { color: var(--graphite); font-weight: 400; }
+.cmd pre { margin: 0; padding: 8px 64px 8px 10px; background: none; font-size: 12px; overflow-x: auto; white-space: pre; }
+.cmd .cmd-copy { position: absolute; right: 6px; top: 34px; }
+.prep-body .cmd pre { background: none; margin: 0; }
+
+/* no frame any more: the last image stays in the browser, show it is not live */
+#video.stale { opacity: .18; filter: grayscale(1); }

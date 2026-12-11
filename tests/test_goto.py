@@ -12,7 +12,7 @@ from tango_mw.config import AppConfig, HomePose
 
 @pytest.fixture
 def app(tmp_path):
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.ros.bus = "loopback"
     cfg.camera.synthetic.randomize_dynamics = False
     cfg.plugins.dirs = [str(tmp_path / "controllers")]

@@ -16,15 +16,65 @@ from .base import Bus, env_info, ns_topic, output_topic
 log = logging.getLogger(__name__)
 
 
-def ros_available() -> bool:
+def ros_problem() -> Optional[str]:
+    """Why ROS 2 cannot be used from this Python, with what to do; None when it can."""
+    import os
+    import sys
+    from pathlib import Path
+
+    prefix = Path(sys.prefix)
+    pixi = next((p.parent for p in [prefix, *prefix.parents] if p.name == ".pixi"), None)
+    activate = (f"activate the pixi environment first: `cd {pixi}` then `pixi shell` (or `pixi run python -m tango_mw run`)"
+                if pixi else "source your ROS 2 installation first (`source /opt/ros/<distro>/setup.bash`, "
+                "or `C:\\dev\\ros2_<distro>\\local_setup.ps1` on Windows)")
     try:
         import rclpy  # noqa: F401
         from geometry_msgs.msg import Twist  # noqa: F401
         from std_msgs.msg import String  # noqa: F401
+    except ImportError as exc:
+        mixed = _mixed_install()
+        if mixed:
+            return mixed
+        return f"ROS 2 is not installed for this Python ({sys.executable}: {exc}). Start the middleware with the Python of your ROS 2 installation, or {activate}"
+    except Exception as exc:
+        return f"ROS 2 is installed but does not load ({exc}): {activate}"
+    if not os.environ.get("AMENT_PREFIX_PATH"):
+        return f"ROS 2 is installed for this Python but its environment is not set (AMENT_PREFIX_PATH is empty): {activate}"
+    return None
 
-        return True
+
+def _mixed_install() -> Optional[str]:
+    """rclpy found, but built for another Python: two ROS 2 installations mixed in one environment (say a
+    pixi/RoboStack one, plus a binary install whose setup script put its own packages first in PYTHONPATH)."""
+    import glob
+    import importlib.util
+    import os
+    import re
+    import sys
+
+    try:
+        spec = importlib.util.find_spec("rclpy")
     except Exception:
-        return False
+        return None
+    if spec is None or not spec.origin:
+        return None
+    pkg = os.path.dirname(spec.origin)
+    tags = sorted({m.group(1) for f in glob.glob(os.path.join(pkg, "_rclpy_pybind11*"))
+                   for m in [re.search(r"\.cp(\d+)", os.path.basename(f))] if m})
+    mine = f"{sys.version_info[0]}{sys.version_info[1]}"
+    if not tags or mine in tags:
+        return None
+    built = ", ".join(f"{t[0]}.{t[1:]}" for t in tags)
+    first = next((p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p and os.path.normcase(pkg).startswith(os.path.normcase(os.path.abspath(p)))), None)
+    return (f"two ROS 2 installations are mixed: the rclpy found first ({pkg}) is built for Python {built}, "
+            f"this is Python {sys.version_info[0]}.{sys.version_info[1]} ({sys.executable})"
+            + (f". It comes first because PYTHONPATH starts with {first}, set by the setup script (local_setup) of that "
+               f"other installation: open a new terminal and activate only one ROS 2 (with pixi: `pixi shell` alone)" if first else
+               ": activate only one ROS 2 installation, in a new terminal"))
+
+
+def ros_available() -> bool:
+    return ros_problem() is None
 
 
 class Ros2Bus(Bus):
@@ -47,6 +97,8 @@ class Ros2Bus(Bus):
         self._lock = threading.RLock()
         self._robot_pubs: Dict[str, Dict[str, Any]] = {}
         self._out_pubs: Dict[str, Any] = {}  # name -> (topic, type, publisher)
+        self._want_out: Dict[str, Any] = {}  # name -> (topic, type) wanted
+        self._out_try: Dict[str, float] = {}  # name -> last creation attempt
         self._graph_cache: Dict[str, Any] = {}
         self._graph_stamp = 0.0
 
@@ -123,6 +175,9 @@ class Ros2Bus(Bus):
             for name in list(self._out_pubs):
                 if name not in names:
                     self.node.destroy_publisher(self._out_pubs.pop(name)[2])
+            for name in list(self._want_out):
+                if name not in names:
+                    del self._want_out[name]
             for r in robots:
                 try:
                     if self.cfg.ros.publish_per_robot_topics and r.name not in self._robot_pubs:
@@ -137,14 +192,8 @@ class Ros2Bus(Bus):
                                 M["Twist"], ns_topic(ns, f"robots/{r.name}/cmd_vel"),
                                 lambda m, name=r.name: self._on_robot_cmd_vel(name, m), q),
                         }
-                    topic = output_topic(r)
-                    cur = self._out_pubs.get(r.name)
-                    if cur is None or cur[0] != topic or cur[1] != r.output.type:
-                        if cur is not None:
-                            self.node.destroy_publisher(cur[2])
-                        mtype = {"twist": M["Twist"], "wheels": M["Float64MultiArray"], "json": M["String"]}[r.output.type]
-                        self._out_pubs[r.name] = (topic, r.output.type, self.node.create_publisher(mtype, topic, q))
-                    self.errors.pop(f"robot:{r.name}", None)
+                    self._want_out[r.name] = (output_topic(r), r.output.type)
+                    self._sync_output(r.name)
                 except Exception as exc:
                     self.errors[f"robot:{r.name}"] = f"topics invalides: {exc}"
                     log.error("Robot %s: %s", r.name, exc)
@@ -201,10 +250,39 @@ class Ros2Bus(Bus):
         if self.node is not None:
             self.pub_status.publish(self.M["String"](data=json.dumps(status)))
 
-    def publish_command(self, robot: RobotConfig, raw: Dict[str, Any]) -> None:
-        cur = self._out_pubs.get(robot.name)
-        if cur is None:
+    def _sync_output(self, name: str) -> None:
+        """The command publisher of a robot, as wanted (topic and type). Called with the lock held. When the type
+        changes (an 'auto' output that found its driver), the old publisher must be gone before a publisher of
+        another type can exist on the same topic; if that fails, it is tried again with the next command."""
+        want = self._want_out.get(name)
+        cur = self._out_pubs.get(name)
+        if want is None or (cur is not None and (cur[0], cur[1]) == want):
             return
+        if cur is not None:
+            self.node.destroy_publisher(self._out_pubs.pop(name)[2])
+        topic, kind = want
+        mtype = {"twist": self.M["Twist"], "wheels": self.M["Float64MultiArray"], "json": self.M["String"]}[kind]
+        self._out_try[name] = time.time()
+        try:
+            self._out_pubs[name] = (topic, kind, self.node.create_publisher(mtype, topic, self.cfg.ros.qos_depth))
+            self.errors.pop(f"robot:{name}", None)
+            log.info("%s: commands published on %s (%s)", name, topic, kind)
+        except Exception as exc:
+            self.errors[f"robot:{name}"] = f"cannot publish on {topic} ({kind}) yet: {exc}"
+            log.warning("%s: cannot publish on %s (%s) yet, retrying: %s", name, topic, kind, exc)
+
+    def publish_command(self, robot: RobotConfig, raw: Dict[str, Any]) -> None:
+        if self.node is None:
+            return
+        with self._lock:  # never while the publisher is being replaced
+            if robot.name in self._want_out and robot.name not in self._out_pubs and time.time() - self._out_try.get(robot.name, 0.0) > 0.5:
+                self._sync_output(robot.name)
+            cur = self._out_pubs.get(robot.name)
+            if cur is None:
+                return
+            self._publish(cur, raw)
+
+    def _publish(self, cur, raw: Dict[str, Any]) -> None:
         _, kind, pub = cur
         if kind == "twist":
             m = self.M["Twist"]()
@@ -249,6 +327,37 @@ class Ros2Bus(Bus):
             info["services"] = []
         self._graph_cache, self._graph_stamp = info, now
         return info
+
+    def graph_endpoints(self, extra_topics: List[str]) -> Optional[List[Dict[str, Any]]]:
+        if self.node is None:
+            return None
+        from ..rosdiscovery import WATCH_TYPES
+
+        n = self.node
+        me = n.get_fully_qualified_name()
+        extra = set(extra_topics)
+        out = []
+        for name, types in n.get_topic_names_and_types():
+            kind = next((t for t in types if t in WATCH_TYPES), None)
+            if kind is None and name not in extra:
+                continue
+            try:
+                infos = n.get_subscriptions_info_by_topic(name)
+            except Exception:
+                continue
+            # the type each SUBSCRIBER asks for: the topic's own list of types also holds what the middleware
+            # publishes there (Twist while an 'auto' output is unresolved), which would be taken for the driver's
+            by_type: Dict[str, set] = {}
+            for i in infos:
+                node = i.node_namespace.rstrip("/") + "/" + i.node_name
+                if node != me:
+                    by_type.setdefault(getattr(i, "topic_type", "") or kind or (types[0] if types else ""), set()).add(node)
+            if not by_type:
+                out.append({"topic": name, "type": kind or (types[0] if types else ""), "nodes": []})
+            for t, nodes in sorted(by_type.items()):
+                if t in WATCH_TYPES or name in extra:
+                    out.append({"topic": name, "type": t, "nodes": sorted(nodes)})
+        return out
 
     def robot_presence(self, robot: RobotConfig) -> Dict[str, Any]:
         """A robot is considered reachable if some node subscribes to its command topic."""

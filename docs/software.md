@@ -20,24 +20,30 @@ setx ROS_DOMAIN_ID 42            # Windows (new terminals)
 ```
 
 Check from the PC that the robots are visible once they run: `ros2 topic list` must show
-`/robot1/cmd_vel`, `/robot2/cmd_vel`, `/robot3/cmd_vel`.
+`/robot1/wheels` (or `/robot1/cmd_vel`, depending on the driver), and the same for robot2 and robot3.
 
 ## The robots
 
-Each robot runs its usual ROS 2 driver, **namespaced** with its name, so that it listens to
-`geometry_msgs/Twist` on `/robotN/cmd_vel`. For example:
+Each robot runs a ROS 2 driver, **namespaced** with its name, that listens either to
+`std_msgs/Float64MultiArray [left, right]` on `/robotN/wheels` or to `geometry_msgs/Twist` on
+`/robotN/cmd_vel`. The middleware finds out which one by itself (robot output `auto`, the default): there
+is nothing to configure for it. For example:
 
 - **TurtleBot3**: `ros2 launch turtlebot3_bringup robot.launch.py namespace:=robot1` (one per robot);
 - **AlphaBot2** or another small robot without a ROS driver: the ROS plugin for GAMA ships
   `models/Recipes/ROS2/includes/alphabot2/alphabot2_wheels.py` in
   [gama.plugin.ros](https://github.com/projet-tango/gama.plugin.ros). It only applies
-  `[left, right]` duty cycles received on `/robotN/wheels`; set the robot's output to `wheels`, topic
-  `/{name}/wheels`, and the **full** calibration measures everything else. Adapt its few GPIO lines for
+  `[left, right]` duty cycles received on `/robotN/wheels`; run it with `--ros-args -r __ns:=/robotN`,
+  and the **full** calibration measures everything else. Adapt its few GPIO lines for
   another robot (`alphabot2_bridge.py`, next to it, is the older `cmd_vel` bridge calibrated by hand).
   To run the controller in GAMA instead, with the middleware only giving the pose, see the plugin's model
   `11 AlphaBot2 - controller in GAMA` (untick the robot's *enabled* box once calibrated);
-- any robot whose topic or message differs: change the robot's **output** in the middleware (topic
-  template, `twist`, `wheels` = `Float64MultiArray [left, right]`, or `json`).
+- any robot whose topic or message differs: set the robot's **output** in the middleware by hand (topic
+  template, `twist`, `wheels` = `Float64MultiArray [left, right]`, or `json`) instead of `auto`.
+
+Once a driver runs, the middleware sees it: **Setup** → *On the ROS network* lists each one, adds the new
+ones in one click with the right output, and flags a driver listening on another topic than the configured
+one (see [Robots found on ROS](configuration.md#robots-found-on-ros)).
 
 The robots do **not** need odometry, localisation or a map: the camera gives their position.
 
@@ -112,7 +118,7 @@ every boot.
 2. Install the ROS 2 plugin: follow the README of
    [projet-tango/gama.plugin.ros](https://github.com/projet-tango/gama.plugin.ros). Its example models
    then appear in the model library (*Recipes / ROS2*); run *01 Hello ROS* to check the plugin.
-3. Start GAMA from an environment where `ROS_DOMAIN_ID=42` is set.
+3. In GAMA, set the model's **ROS domain** parameter to the middleware's `ROS_DOMAIN_ID` (42). The GAMA plugin does not read the `ROS_DOMAIN_ID` environment variable: a model joins the domain given to `ros_node(name, domain)`, 0 otherwise.
 4. Import the demo model: [docs/gama/tango_demo.gaml](gama/tango_demo.gaml) (copy it into a GAMA
    project). A second model, [choreography.gaml](gama/choreography.gaml), makes two robots dance
    together (see [Running the demo](demo.md#a-second-model-a-choreography-for-two-robots)).

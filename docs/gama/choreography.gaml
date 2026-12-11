@@ -30,8 +30,9 @@
 *   the world, and the world is placed on the middleware's frame. The middleware then brings both robots
 *   to their starting marks ({"place": ...} on /tango/requests), and the dance begins.
 *
-*   Needs the ROS 2 plugin for GAMA (https://github.com/projet-tango/gama.plugin.ros) and the same
-*   ROS_DOMAIN_ID as the middleware. If the middleware runs with another namespace than /tango, change
+*   Needs the ROS 2 plugin for GAMA (https://github.com/projet-tango/gama.plugin.ros), and the
+*   middleware's ROS_DOMAIN_ID in the 'ROS domain' parameter (42 by default).
+*   If the middleware runs with another namespace than /tango, change
 *   'ns' below.
 * Tags: ros, ros2, robots, tango, ros_moving, formation, choreography
 */
@@ -76,14 +77,18 @@ global {
 	float unit <- 1.0;               // smaller side of the field (m)
 
 	// ------------------------------------------------------------------ ROS
+	// the ROS domain of the middleware (its ROS_DOMAIN_ID, shown in its interface): the plugin does not read
+	// the ROS_DOMAIN_ID environment variable, a node joins the domain it is given (0 otherwise)
+	int ros_domain <- 42;
 	string ns <- "/tango";
-	ros_node node <- ros_node("gama_choreography");
+	ros_node node <- ros_node("gama_choreography", ros_domain);
 	ros_publisher requests <- ros_publisher(node, ros_topic(ns + "/requests", "std_msgs/msg/String"));
 	ros_subscription world_state <- ros_subscription(node, ros_topic(ns + "/world/state", "std_msgs/msg/String"), 1);
 	ros_subscription robots_state <- ros_subscription(node, ros_topic(ns + "/robots/state", "std_msgs/msg/String"), 1);
 	// What a Tango robot is for the skill: commands to the middleware, poses from the middleware's camera.
 	// Speeds and gains here are what GAMA asks; the robot's own limits and calibration stay in the middleware.
 	string tango_robot <- ros_define_profile("tango_robot", [
+		"domain"::ros_domain,
 		"cmd_topic"::ns + "/robots/{name}/cmd_vel",
 		"pose_topic"::ns + "/robots/{name}/pose",
 		"pose_type"::"geometry_msgs/msg/PoseStamped",
@@ -306,6 +311,7 @@ species dancer skills: [ros_moving] {
 experiment choreography type: gui {
 	// GAMA must run in real time: the robots move in the real world
 	float minimum_cycle_duration <- 0.1;
+	parameter "ROS domain (the middleware's ROS_DOMAIN_ID)" var: ros_domain min: 0 max: 232;
 	parameter "Leader robot" var: leader_name;
 	parameter "Follower robot" var: follower_name;
 	parameter "Tempo (1 = as written)" var: tempo min: 0.2 max: 1.5;

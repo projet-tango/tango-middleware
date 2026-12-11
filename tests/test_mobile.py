@@ -21,7 +21,7 @@ def _free_port() -> int:
 
 @pytest.fixture
 def app(tmp_path):
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.ros.bus = "loopback"
     cfg.plugins.dirs = [str(tmp_path / "controllers")]
     cfg.camera.source = "mobile"

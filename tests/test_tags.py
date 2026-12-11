@@ -28,13 +28,13 @@ def rasterize(svg: str, px_per_mm: float = 4.0) -> np.ndarray:
 def test_svg_tag_decodes_to_its_id(tag_id):
     svg = tag_svg("tag36h11", tag_id, 100, caption=f"#{tag_id}", front=True)
     assert 'width="' in svg and "mm" in svg
-    dets = TagDetector(AppConfig().detector).detect(cv2.cvtColor(rasterize(svg), cv2.COLOR_GRAY2BGR))
+    dets = TagDetector(AppConfig(camera={"source": "synthetic"}).detector).detect(cv2.cvtColor(rasterize(svg), cv2.COLOR_GRAY2BGR))
     assert [d.id for d in dets] == [tag_id]
 
 
 @pytest.fixture
 def client(tmp_path):
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.ros.bus = "loopback"
     cfg.plugins.dirs = [str(tmp_path / "c")]
     app = App(cfg, tmp_path / "config.yaml", base_dir=tmp_path)

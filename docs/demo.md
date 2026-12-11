@@ -9,6 +9,25 @@ nav_order: 6
 1. TOC
 {:toc}
 
+## Prepare a demo, step by step
+
+The **Prepare** panel (second in the left rail; it opens by itself the first time, while no robot is
+calibrated) goes from an empty table to a running demo. Each step tests itself, turns green when it is
+done, and the next one opens:
+
+1. **Robots on the ROS network** — the drivers found on ROS, live. New robots are added in one click; a
+   driver without a namespace is flagged. Nothing to configure: each robot's output is `auto`.
+2. **Camera** — image and quality checks.
+3. **Field corners** — the 4 boundary tags.
+4. **Which tag is on which robot** — *Check every pairing* turns each robot in place in turn and keeps the
+   tag that turned. Robots swapped on the table get their tags swapped back. The robot never needs to
+   know its tag: its identity on ROS is its namespace, and the link to the tag lives in the middleware.
+5. **Calibration** — one robot after the other.
+6. **Motion test** — each robot goes forward a little, turns left and comes back, and the camera checks
+   it did: a tag stuck backwards or sideways, swapped or reversed wheels, a robot that does not move are
+   reported with what to do.
+7. **Start positions** (optional), 8. **GAMA**, 9. **Ready for the demo** — then *Present*.
+
 ## Checklist
 
 In the middleware's **Setup** panel, every step of the checklist should be green except the last one
@@ -18,7 +37,7 @@ In the middleware's **Setup** panel, every step of the checklist should be green
 2. Boundary tags in view — all 4, small reprojection error.
 3. Image quality — no red setup check.
 4. Robots seen by the camera — 3/3.
-5. Robots listening on ROS — 3/3 with a subscriber.
+5. Robots listening on ROS — 3/3 listening, no driver on another topic or without namespace.
 6. Robot tag heights (parallax) — every robot's tag height set (essential with a camera at head height).
 7. Robots calibrated — 3/3.
 8. Home positions set — optional (the demo model sends its own).
@@ -29,7 +48,14 @@ during placement and calibration. To let them move again, press and hold it for 
 
 ## Run the GAMA model
 
-Open [tango_demo.gaml](gama/tango_demo.gaml) in GAMA and run the **demo** experiment. What happens:
+Open [tango_demo.gaml](gama/tango_demo.gaml) in GAMA. Before running the **demo** experiment:
+
+- set its **ROS domain** parameter to the middleware's `ROS_DOMAIN_ID` (42 by default). The GAMA plugin
+  does not read the `ROS_DOMAIN_ID` environment variable: with the wrong domain, the console says
+  *Nobody listens on /tango/requests*;
+- list in `robot_names` only the robots that are switched on: the placement waits for every robot listed.
+
+What happens:
 
 1. **Placement.** At start-up the model publishes on `/tango/requests`:
 

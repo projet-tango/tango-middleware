@@ -66,8 +66,9 @@ class CameraConfig(_Model):
     name: str = Field("main", description="Camera name (unique), shown in the interface")
     enabled: bool = True
     source: str = Field(
-        "synthetic",
-        description="Camera index (e.g. 0), video file path, URL (rtsp/http), 'mobile' (phone) or 'synthetic'",
+        "mobile",
+        description="Camera index (e.g. 0), video file path, URL (rtsp/http), 'mobile' (phone) or 'synthetic' "
+        "(simulated camera and robots, to try the middleware without hardware: never a default)",
     )
     backend: Literal["auto", "dshow", "msmf", "v4l2", "avfoundation", "gstreamer", "ffmpeg"] = "auto"
     width: Optional[int] = 1280
@@ -159,6 +160,8 @@ class WorldConfig(_Model):
     smoothing: float = Field(0.0, ge=0.0, lt=1.0, description="Exponential smoothing of H (0 = none)")
     ransac_threshold: float = Field(0.02, description="RANSAC threshold (world units) when > 4 points")
     max_reprojection_error: float = Field(0.05, description="H rejected when the mean error exceeds this threshold (m)")
+    tag_hold: float = Field(1.5, ge=0, description="A boundary tag missed in a frame is kept at its last position this long (s), "
+                                                    "as long as the camera does not move: a small or oblique tag is decoded in some frames only")
     pose_smoothing: float = Field(0.3, ge=0.0, lt=1.0, description="Exponential smoothing of robot poses")
     velocity_smoothing: float = Field(0.6, ge=0.0, lt=1.0, description="Exponential smoothing of estimated velocities")
     parallax: ParallaxConfig = ParallaxConfig()
@@ -213,10 +216,12 @@ class CalibrationData(_Model):
 
 
 class OutputConfig(_Model):
-    type: Literal["twist", "wheels", "json"] = Field(
-        "twist", description="twist: geometry_msgs/Twist; wheels: Float64MultiArray [left, right]; json: std_msgs/String"
+    type: Literal["auto", "twist", "wheels", "json"] = Field(
+        "auto",
+        description="auto: whatever the robot's driver listens to on ROS (wheels first, then cmd_vel); "
+        "twist: geometry_msgs/Twist; wheels: Float64MultiArray [left, right]; json: std_msgs/String",
     )
-    topic: str = Field("/{name}/cmd_vel", description="Output topic ({name} = robot name)")
+    topic: str = Field("/{name}/cmd_vel", description="Output topic ({name} = robot name); with auto, used until a driver is found")
 
 
 class HomePose(_Model):
@@ -260,6 +265,12 @@ class RosConfig(_Model):
     control_rate: float = Field(20.0, gt=0, description="Control loop rate (Hz)")
     qos_depth: int = 10
     publish_per_robot_topics: bool = True
+    discovery: bool = Field(True, description="Watch the ROS network for robot drivers (nodes subscribed to a command topic)")
+    discovery_topics: List[str] = Field(
+        default_factory=lambda: ["cmd_vel", "wheels"],
+        description="Last part of the command topics a robot driver listens to, e.g. /robot1/cmd_vel",
+    )
+    discovery_ignore: List[str] = Field(default_factory=list, description="Namespaces found on ROS that are not robots of this field")
 
 
 class GotoConfig(_Model):
