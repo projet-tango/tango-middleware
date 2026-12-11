@@ -31,7 +31,7 @@ def test_crop_validation():
 
 @pytest.fixture
 def app(tmp_path):
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.ros.bus = "loopback"
     cfg.plugins.dirs = []
     a = App(cfg, tmp_path / "config.yaml", base_dir=tmp_path)

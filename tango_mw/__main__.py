@@ -9,6 +9,16 @@ import threading
 from pathlib import Path
 
 DEFAULT_CONFIG = Path("config") / "config.yaml"
+_CHECKOUT = Path(__file__).resolve().parent.parent  # the tango-middleware folder, when run from a clone
+
+
+def default_config_path() -> Path:
+    """The clone's own config/config.yaml, whatever folder the middleware is started from (a ROS or pixi
+    workspace, say), so that it never silently starts on a fresh default configuration somewhere else.
+    Installed as a package (no clone around it): ./config/config.yaml."""
+    if (_CHECKOUT / "pyproject.toml").exists() and (_CHECKOUT / "tango_mw").is_dir():
+        return _CHECKOUT / DEFAULT_CONFIG
+    return Path.cwd() / DEFAULT_CONFIG
 
 
 def _utf8_console() -> None:
@@ -23,10 +33,11 @@ def cmd_run(args) -> int:
     from .app import App
     from .config import load_config, save_config
 
-    cfg_path = Path(args.config) if args.config else DEFAULT_CONFIG
+    cfg_path = (Path(args.config) if args.config else default_config_path()).resolve()
     if not cfg_path.exists():
-        logging.info("No configuration %s: creating it with default values", cfg_path)
+        logging.warning("No configuration at %s: creating one with default values (camera: a phone)", cfg_path)
         save_config(load_config(None), cfg_path)
+    logging.info("Configuration: %s", cfg_path)
     cfg = load_config(cfg_path)
     if args.bus:
         cfg.ros.bus = args.bus
@@ -37,7 +48,7 @@ def cmd_run(args) -> int:
     if args.port:
         cfg.web.port = args.port
 
-    app = App(cfg, cfg_path, base_dir=Path.cwd())
+    app = App(cfg, cfg_path, base_dir=cfg_path.parent.parent)
     app.start()
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
@@ -132,7 +143,7 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="cmd")
 
     run = sub.add_parser("run", help="run the middleware (default)")
-    run.add_argument("-c", "--config", help=f"YAML file (default: {DEFAULT_CONFIG})")
+    run.add_argument("-c", "--config", help="YAML file (default: config/config.yaml of the tango-middleware folder)")
     run.add_argument("--bus", choices=["auto", "ros2", "loopback"])
     run.add_argument("--camera", help="camera source (index, file, URL, 'mobile' or 'synthetic')")
     run.add_argument("--host")

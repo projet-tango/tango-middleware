@@ -12,7 +12,7 @@ from tango_mw.web.server import create_web_app
 
 @pytest.fixture
 def app(tmp_path):
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.ros.bus = "loopback"
     cfg.plugins.dirs = [str(tmp_path / "controllers")]
     a = App(cfg, tmp_path / "config.yaml", base_dir=tmp_path)
@@ -75,7 +75,7 @@ def test_web_api(app):
 def test_scan_and_identify_unassigned_robot(tmp_path):
     from tango_mw import deploy
 
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.ros.bus = "loopback"
     cfg.plugins.dirs = []
     cfg.camera.synthetic.extra_robots = 1          # robot3 exists physically (tag 12) but is not configured

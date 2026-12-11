@@ -12,16 +12,14 @@ log = logging.getLogger(__name__)
 def make_bus(cfg: AppConfig) -> Bus:
     kind = cfg.ros.bus
     if kind in ("auto", "ros2"):
-        from .ros2 import Ros2Bus, ros_available
+        from .ros2 import Ros2Bus, ros_problem
 
-        if ros_available():
+        problem = ros_problem()
+        if problem is None:
             return Ros2Bus(cfg)
         if kind == "ros2":
-            raise RuntimeError(
-                "rclpy not found: source your ROS 2 installation (e.g. `source /opt/ros/jazzy/setup.bash` "
-                "or `call C:\\dev\\ros2\\local_setup.bat`) before starting the middleware"
-            )
-        log.warning("rclpy unavailable: using the loopback bus (no ROS communication)")
+            raise RuntimeError(problem)
+        log.warning("No ROS 2, using the loopback bus (no ROS communication): %s", problem)
     return LoopbackBus(cfg)
 
 

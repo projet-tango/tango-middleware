@@ -11,6 +11,7 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-scene" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17"/><path d="M12 7v10M7 12h10"/></symbol>
   <symbol id="i-setup" viewBox="0 0 24 24"><path d="M4 6.5l1.6 1.6L8.5 5M4 12.5l1.6 1.6 2.9-3.1M4 18.5l1.6 1.6 2.9-3.1M11.5 7h8.5M11.5 13h8.5M11.5 19h8.5"/></symbol>
+  <symbol id="i-prep" viewBox="0 0 24 24"><path d="M6 21V4M6 4.5h11l-2.5 4 2.5 4H6"/></symbol>
   <symbol id="i-robots" viewBox="0 0 24 24"><path d="M12 3.5l7 16-7-3.6-7 3.6z"/></symbol>
   <symbol id="i-calib" viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M7 17l4-5 3 2.5L19 7"/><circle cx="11" cy="12" r=".9"/><circle cx="14" cy="14.5" r=".9"/></symbol>
   <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3.5 7.5h4l1.5-2.5h6l1.5 2.5h4v11h-17z"/><circle cx="12" cy="13" r="3.5"/></symbol>
@@ -52,6 +53,7 @@
 <div class="shell">
   <nav class="rail" aria-label="Sections">
     <button data-panel="" class="active" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-scene"/></svg><span>Scene</span></button>
+    <button data-panel="prep" title="Prepare a demo, step by step"><svg class="ic" aria-hidden="true"><use href="#i-prep"/></svg><span>Prepare</span><b class="flag" id="pip-prep" hidden></b></button>
     <button data-panel="setup"><svg class="ic" aria-hidden="true"><use href="#i-setup"/></svg><span>Setup</span><b class="flag" id="pip-setup" hidden></b></button>
     <button data-panel="robots"><svg class="ic" aria-hidden="true"><use href="#i-robots"/></svg><span>Robots</span></button>
     <button data-panel="calibration"><svg class="ic" aria-hidden="true"><use href="#i-calib"/></svg><span>Calibration</span></button>
@@ -66,9 +68,16 @@
     </div>
     <div class="drawer-body">
 
+      <!-- ===================================================== prepare a demo -->
+      <section class="panel" id="panel-prep" data-title="Prepare a demo">
+        <p class="lead">From an empty table to a running demo, in order. Each step tests itself and turns green when the middleware sees it done; the buttons do the work for you, the hints say what only a person can do.</p>
+        <ol id="prep" class="prep"></ol>
+      </section>
+
       <!-- ===================================================== setup -->
       <section class="panel" id="panel-setup" data-title="Setup">
         <p class="lead">Each line turns green on its own when the middleware sees the step done. Click a line to go where it is done.</p>
+        <p class="note">First time, or a new table? <button class="ghost small" id="openprep">Prepare a demo, step by step</button></p>
         <ol id="steps" class="steps"></ol>
         <p class="note">The <a href="https://projet-tango.github.io/tango-middleware/" target="_blank" rel="noopener">setup manual</a> walks through a full setup: 3 robots, a phone camera, a GAMA model.</p>
 
@@ -99,10 +108,10 @@
         </details>
 
         <h3 id="sec-assign">Robots and their tags</h3>
-        <p class="note">Create robots from unknown tags or find them on ROS, then Identify spins each robot briefly and keeps the tag that turned.</p>
+        <p class="note">A robot driver shows up on ROS as a node listening to <code>/&lt;name&gt;/wheels</code> or <code>/&lt;name&gt;/cmd_vel</code>. The list below follows the network live: add the new ones, then Identify spins each robot briefly and keeps the tag that turned.</p>
+        <h4>On the ROS network <span id="rosinfo" class="note"></span></h4>
+        <div id="rosrobots" class="rosrobots" aria-live="polite"></div>
         <div class="row"><button id="robotsfromtags" class="ghost">One robot per unknown tag</button></div>
-        <div class="row"><input id="disctpl" size="18" placeholder="/{name}/cmd_vel" aria-label="Command topic template"><button id="discover" class="ghost">Find robots on ROS</button></div>
-        <div id="discoverout"></div>
         <div class="row"><button id="identifyall" class="primary">Identify all unassigned robots</button>
           <label class="note">motion <select id="identmotion"><option value="turn">turn</option><option value="forward">forward</option></select></label>
           <label class="note">raw command <input id="identraw" type="number" step="any" placeholder="auto" class="num"></label></div>
@@ -171,6 +180,9 @@
         <div id="form-cameras"></div>
         <details class="fold"><summary>Main camera settings</summary><div id="form-camera"></div>
           <div class="row"><button id="probe" class="ghost">Detect local cameras</button><span id="probeout" class="note"></span></div></details>
+        <h3>Simulation</h3>
+        <p class="note">To try the middleware without hardware: a simulated camera films a virtual table, with simulated robots that obey the commands. Turn it off before a demo.</p>
+        <label class="row"><input type="checkbox" id="simtoggle"> Simulated camera and robots</label>
         <details class="fold"><summary>Tag detection</summary><div id="form-detector"></div></details>
       </section>
 
@@ -225,12 +237,14 @@
     <!-- over the scene, not above it: a robot lost or found never resizes the plan -->
     <div id="alerts" class="alerts" aria-live="assertive"></div>
     <div class="plan-wrap" id="planwrap">
+      <div class="insetbar" id="planbar"><span class="grip" title="Drag to move the plan">⠿ Plan</span>
+        <button class="icon ghost" id="swapplan" title="Show the plan large" aria-label="Show the plan large"><svg class="ic"><use href="#i-swap"/></svg></button></div>
       <svg id="plan" class="plan" role="img" aria-label="Top view of the field and robots"></svg>
       <p id="planempty" class="planempty" hidden></p>
     </div>
     <figure class="pip" id="pipbox">
       <img id="video" alt="Live camera image with the detected tags">
-      <figcaption><span id="videoinfo">camera</span>
+      <figcaption title="Drag to move the video"><span class="grip">⠿</span><span id="videoinfo">camera</span>
         <button class="icon ghost" id="swapvideo" title="Swap video and plan" aria-label="Swap video and plan"><svg class="ic"><use href="#i-swap"/></svg></button></figcaption>
     </figure>
   </main>

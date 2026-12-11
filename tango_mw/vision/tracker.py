@@ -7,6 +7,7 @@ midpoint through ``H``.
 """
 from __future__ import annotations
 
+import itertools
 import logging
 import math
 import threading
@@ -97,6 +98,10 @@ class Tracker:
         self._robot_cfg: Dict[int, RobotConfig] = {}
         # tag heights measured by triangulation (several cameras), used when none is configured
         self.height_override: Dict[str, float] = {}
+        # orientation (rad) and side (m) of each world tag on the floor, measured whenever the field is found:
+        # with them, the corners of 2-3 tags give the field when the camera does not see 4 tags
+        self.tag_shapes: Dict[int, Tuple[float, float]] = {}
+        self.partial = False  # the last homography came from fewer tags than min_tags, through their corners
         self.set_robots(robots)
         self.bounds = convex_hull((t.x, t.y) for t in world.tags)
 
@@ -121,6 +126,7 @@ class Tracker:
             self._H = None
             self._locked = False
             self._cam = self._cam_for = None
+            self.tag_shapes = {}
 
     def relock(self) -> None:
         with self._lock:
@@ -155,7 +161,9 @@ class Tracker:
             src.extend(i)
             dst.extend(w)
         if len(seen) < self.world.min_tags or len(src) < 4:
-            return None, None, seen
+            H, err = self._estimate_h_corners(dets, seen)
+            self.partial = H is not None
+            return H, err, seen
         src_a = self._undistort(np.asarray(src, dtype=np.float64))
         dst_a = np.asarray(dst, dtype=np.float64)
         method = cv2.RANSAC if len(src_a) > 4 else 0
@@ -164,7 +172,77 @@ class Tracker:
             return None, None, seen
         H = H / H[2, 2]
         err = float(np.mean(np.linalg.norm(apply_h(H, src_a) - dst_a, axis=1)))
+        if err <= self.world.max_reprojection_error:
+            self._learn_shapes(H, dets, seen)
+        self.partial = False
         return H, err, seen
+
+    # ------------------------------------------------------------------ fewer than min_tags world tags
+    @staticmethod
+    def _tag_corners_world(x: float, y: float, yaw: float, side: float) -> List[Tuple[float, float]]:
+        """World corners of a tag, in the detector's order (top-left, top-right, bottom-right, bottom-left of the
+        printed tag); yaw 0 = the tag's top towards +y."""
+        s, c, n = side / 2.0, math.cos(yaw), math.sin(yaw)
+        return [(x + c * lx - n * ly, y + n * lx + c * ly) for lx, ly in ((-s, s), (s, s), (s, -s), (-s, -s))]
+
+    def _shape_from_h(self, H: np.ndarray, det: TagDetection) -> Tuple[float, float]:
+        w = apply_h(H, self._undistort(np.asarray(det.corners, dtype=np.float64)))
+        top = w[1] - w[0]  # top-left -> top-right: the tag's +x
+        side = float(np.mean(np.linalg.norm(np.roll(w, -1, 0) - w, axis=1)))
+        return math.atan2(top[1], top[0]), side
+
+    def _learn_shapes(self, H: np.ndarray, dets: Dict[int, TagDetection], seen: List[int]) -> None:
+        for i in seen:
+            yaw, side = self._shape_from_h(H, dets[i])
+            old = self.tag_shapes.get(i)
+            if old is not None:  # smoothed; the angle through its unit vector
+                a = 0.8
+                yaw = math.atan2(a * math.sin(old[0]) + (1 - a) * math.sin(yaw), a * math.cos(old[0]) + (1 - a) * math.cos(yaw))
+                side = a * old[1] + (1 - a) * side
+            self.tag_shapes[i] = (yaw, side)
+
+    def _estimate_h_corners(self, dets: Dict[int, TagDetection], seen: List[int]) -> Tuple[Optional[np.ndarray], Optional[float]]:
+        """The field from the corners of 2-3 world tags. Their orientation on the floor is the one measured
+        earlier (any camera); otherwise each quarter turn is tried, then refined (tags are seldom laid askew,
+        never mirrored). Needs 3 tags, or 2 whose shape is known."""
+        known = {i: self.tag_shapes[i] for i in seen if i in self.tag_shapes}
+        if len(seen) < 2 or (len(seen) < 3 and len(known) < len(seen)):
+            return None, None
+        pos = {t.id: (t.x, t.y) for t in self.world.tags}
+        img = {i: self._undistort(np.vstack([dets[i].center, dets[i].corners]).astype(np.float64)) for i in seen}
+
+        def solve(shapes):
+            src = np.vstack([img[i] for i in seen])
+            dst = np.array([w for i in seen for w in [pos[i]] + self._tag_corners_world(*pos[i], *shapes[i])], dtype=np.float64)
+            H, _ = cv2.findHomography(src, dst, 0)
+            if H is None or not np.all(np.isfinite(H)) or abs(H[2, 2]) < 1e-12:
+                return None, float("inf")
+            H = H / H[2, 2]
+            return H, float(np.mean(np.linalg.norm(apply_h(H, src) - dst, axis=1)))
+
+        unknown = [i for i in seen if i not in known]
+        side = float(self.world.tag_size)
+        best = (None, float("inf"), None)
+        for combo in itertools.product((0.0, math.pi / 2, math.pi, -math.pi / 2), repeat=len(unknown)):
+            shapes = {**known, **{i: (a, side) for i, a in zip(unknown, combo)}}
+            H, err = solve(shapes)
+            if err < best[1]:
+                best = (H, err, shapes)
+        H, err, shapes = best
+        for _ in range(2):  # refine the guessed orientations and sizes from the field found
+            if H is None or not unknown:
+                break
+            shapes = {**shapes, **{i: self._shape_from_h(H, dets[i]) for i in unknown}}
+            H2, err2 = solve(shapes)
+            if err2 >= err:
+                break
+            H, err = H2, err2
+        if H is None:
+            return None, None
+        # the centres alone must agree too: a wrong orientation can fit the corners and bend the field
+        c = np.array([img[i][0] for i in seen])
+        cerr = float(np.mean(np.linalg.norm(apply_h(H, c) - np.array([pos[i] for i in seen]), axis=1)))
+        return H, max(err, cerr)
 
     def _update_camera(self, image_size) -> None:
         """Camera position from the homography, smoothed; recomputed only when H changes."""

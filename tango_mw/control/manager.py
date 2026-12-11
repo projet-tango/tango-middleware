@@ -224,6 +224,22 @@ class ControlManager:
             rt.job = IdentifyJob(rt.cfg, [t.id for t in self.cfg.world.tags], options)
             return rt.job
 
+    def start_check(self, robot: str, options: Optional[dict] = None):
+        """Motion test: a short move forward and a left turn, judged by the camera."""
+        from ..deploy import MotionCheckJob
+
+        with self._lock:
+            rt = self.robots.get(robot)
+            if rt is None:
+                raise KeyError(robot)
+            if self.estop:
+                raise RuntimeError("emergency stop engaged")
+            busy = [n for n, r in self.robots.items() if r.job and r.job.status == "running"]
+            if busy:
+                raise RuntimeError(f"a procedure is already running ({', '.join(busy)})")
+            rt.job = MotionCheckJob(rt.cfg, options)
+            return rt.job
+
     def cancel_calibration(self, robot: str) -> None:
         with self._lock:
             rt = self.robots.get(robot)
@@ -276,7 +292,7 @@ class ControlManager:
                 rt.job = None
                 if job.status == "done":
                     self.on_job_done(rt.cfg.name, job)
-            rt.status = f"{'identification' if job.kind == 'identify' else 'calibration'} ({job.phase})"
+            rt.status = f"{ {'identify': 'identification', 'check': 'motion test'}.get(job.kind, 'calibration')} ({job.phase})"
             rt.active = False
             return raw
 

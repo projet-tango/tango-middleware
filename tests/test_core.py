@@ -3,6 +3,7 @@ import math
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from tango_mw.bus.base import parse_request_payload, topic_map
@@ -12,7 +13,7 @@ from tango_mw.control.builtin import HeadingPID, Holonomic
 from tango_mw.control.calibration import CalibrationJob, apply_result
 from tango_mw.control.registry import ControllerRegistry
 from tango_mw.control.robot_model import RobotModel, raw_primitive
-from tango_mw.frames import LogicalFrame, wrap_angle
+from tango_mw.frames import LogicalFrame, apply_h, wrap_angle
 from tango_mw.vision.detector import TagDetector
 from tango_mw.vision.synthetic import SimRobot, SyntheticSource, _dead
 from tango_mw.vision.tracker import RobotObservation, Tracker
@@ -20,7 +21,7 @@ from tango_mw.vision.tracker import RobotObservation, Tracker
 
 # ---------------------------------------------------------------- frames
 def test_logical_frame_gama_convention():
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     L = LogicalFrame(LogicalFrameConfig(width=100, height=50, origin="top_left"), cfg.world)  # world 1.6 x 1.0
     assert L.point_to_logical(0.0, 1.0) == pytest.approx((0.0, 0.0))  # top-left
     assert L.point_to_logical(1.6, 0.0) == pytest.approx((100.0, 50.0))
@@ -42,7 +43,7 @@ def test_wrap_angle():
 
 # ---------------------------------------------------------------- vision
 def test_synthetic_tracking_accuracy():
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.camera.synthetic.perspective = 0.1
     src = SyntheticSource(cfg)
     det = TagDetector(cfg.detector)
@@ -58,14 +59,22 @@ def test_synthetic_tracking_accuracy():
         assert abs(wrap_angle(o.tag_theta - (sim.theta + sim.tag_mount))) < 0.06
 
 
-def test_homography_needs_min_tags():
-    cfg = AppConfig()
+def test_homography_from_fewer_tags_uses_their_corners():
+    cfg = AppConfig(camera={"source": "synthetic"})
     src = SyntheticSource(cfg)
     det = TagDetector(cfg.detector)
     tr = Tracker(cfg.world, cfg.camera, cfg.robots)
     _, frame, t = src.read()
-    dets = [d for d in det.detect(frame) if d.id != 2]  # hide one corner
-    snap = tr.process(dets, t)
+    all_dets = det.detect(frame)
+    full = Tracker(cfg.world, cfg.camera, cfg.robots).process(all_dets, t)
+    # one corner hidden: the 3 others, through their corners, still give the same field
+    snap = tr.process([d for d in all_dets if d.id != 2], t)
+    assert snap.valid and tr.partial
+    pts = np.array([[100.0, 100.0], [640.0, 360.0], [1100.0, 600.0]])
+    assert np.max(np.linalg.norm(apply_h(snap.H, pts) - apply_h(full.H, pts), axis=1)) < 0.02
+    # two tags never measured: not enough
+    tr2 = Tracker(cfg.world, cfg.camera, cfg.robots)
+    snap = tr2.process([d for d in all_dets if d.id not in (2, 3)], t)
     assert not snap.valid
     assert not snap.robots["robot1"].visible
 
@@ -131,7 +140,7 @@ def test_registry_plugins_hot_reload(tmp_path: Path):
 
 
 # ---------------------------------------------------------------- calibration
-def _run_calibration(sim: SimRobot, output: str, procedure: str = "full") -> dict:
+def _run_calibration(sim: SimRobot, output: str, procedure: str = "full", job_out: list = None) -> dict:
     """Drive a CalibrationJob against a kinematic robot with simulated time."""
     robot = RobotConfig(name="r", tag_id=1)
     robot.output.type = output
@@ -153,8 +162,30 @@ def _run_calibration(sim: SimRobot, output: str, procedure: str = "full") -> dic
         sim.x += v * math.cos(sim.theta) * dt
         sim.y += v * math.sin(sim.theta) * dt
         t += dt
+    if job_out is not None:
+        job_out.append(job)
+        return job.result
     assert job.status == "done", job.describe()
     return job.result
+
+
+def test_calibration_wheels_raises_the_command_itself():
+    """Wheels that need more than the starting command: the procedure goes up on its own."""
+    sim = SimRobot("r", 1, 0.0, 0.0, 0.0, lin_gain=0.8, lin_dead=0.4, wheel_base=0.15, output="wheels")
+    jobs = []
+    _run_calibration(sim, "wheels", "wheels", jobs)
+    job = jobs[0]
+    assert job.status == "done", job.describe()
+    assert job.data["wheels"]["raw"] > 0.4
+    assert any("trying" in line for line in job.log)
+
+
+def test_calibration_wheels_robot_that_never_moves_is_explained():
+    sim = SimRobot("r", 1, 0.0, 0.0, 0.0, lin_gain=0.0, output="wheels")
+    jobs = []
+    _run_calibration(sim, "wheels", "wheels", jobs)
+    job = jobs[0]
+    assert job.status == "failed" and "even at full power" in job.error and "no command for" in job.error
 
 
 def test_calibration_twist_recovers_truth():
@@ -243,7 +274,7 @@ def test_parse_request_payload_forms():
 
 
 def test_config_roundtrip_and_validation(tmp_path: Path):
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     p = tmp_path / "c.yaml"
     save_config(cfg, p)
     assert load_config(p) == cfg
@@ -299,3 +330,38 @@ def test_service_files(tmp_path):
     assert ":loop" in win and 'call "/opt/ros/jazzy/setup.bash"' in win and "\r\n" in win
     plist = service.launchd_plist(s, tmp_path)
     assert "<key>KeepAlive</key><true/>" in plist and "&amp;&amp; exec" in plist
+
+
+def test_calibration_survives_a_tag_that_keeps_disappearing():
+    """The tag is lost 0.5 s every 1.5 s (reflections, blur): the procedure pauses and resumes, and still
+    measures the true dynamics."""
+    sim = SimRobot("r", 1, 0.0, 0.0, 0.3, lin_gain=1.3, lin_dead=0.05, ang_gain=0.7, ang_dead=0.1)
+    robot = RobotConfig(name="r", tag_id=1)
+    robot.output.type = "twist"
+    job = CalibrationJob(robot, "full")
+    t, dt = 0.0, 0.02
+    while job.status == "running" and t < 900:
+        seen = (t % 1.5) < 1.0
+        obs = RobotObservation("r", 1, visible=seen, tag_x=sim.x, tag_y=sim.y, tag_theta=sim.theta,
+                               last_seen=t, ever_seen=True)
+        raw = job.step(t, obs)
+        v = _dead(raw.get("linear", 0.0), sim.lin_dead) * sim.lin_gain
+        w = _dead(raw.get("angular", 0.0), sim.ang_dead) * sim.ang_gain
+        sim.theta = wrap_angle(sim.theta + w * dt)
+        sim.x += v * math.cos(sim.theta) * dt
+        sim.y += v * math.sin(sim.theta) * dt
+        t += dt
+    assert job.status == "done", job.describe()
+    assert any("paused" in line for line in job.log)
+    assert job.result["linear_gain"] == pytest.approx(1 / 1.3, rel=0.1)
+    assert job.result["angular_gain"] == pytest.approx(1 / 0.7, rel=0.1)
+
+
+def test_calibration_fails_clearly_when_the_tag_never_comes_back():
+    robot = RobotConfig(name="r", tag_id=1)
+    job = CalibrationJob(robot, "full")
+    t = 0.0
+    while job.status == "running" and t < 30:
+        job.step(t, RobotObservation("r", 1, visible=t < 1.0, tag_x=0.0, tag_y=0.0, tag_theta=0.0, last_seen=0.0, ever_seen=True))
+        t += 0.02
+    assert job.status == "failed" and "not seen for" in job.error

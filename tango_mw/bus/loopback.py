@@ -16,6 +16,7 @@ class LoopbackBus(Bus):
         self._lock = threading.Lock()
         self.last: Dict[str, Any] = {}
         self.commands: Dict[str, Dict[str, Any]] = {}
+        self.fake_graph = None  # tests: a list of endpoints to pretend a ROS graph exists
 
     def publish_world(self, state, H, H_logical, bounds):
         with self._lock:
@@ -36,6 +37,9 @@ class LoopbackBus(Bus):
 
     def inject_request(self, text: str) -> None:
         self._handle_request_text(text, "loopback")
+
+    def graph_endpoints(self, extra_topics):
+        return None if self.fake_graph is None else [dict(e) for e in self.fake_graph]
 
     def network_info(self):
         return {

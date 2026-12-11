@@ -25,7 +25,7 @@ def wait(pred, timeout=8.0):
 
 @pytest.fixture
 def two_cams(tmp_path):
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.ros.bus = "loopback"
     cfg.plugins.dirs = [str(tmp_path / "c")]
     syn = cfg.camera.synthetic
@@ -102,7 +102,7 @@ def _free_port() -> int:
 
 @pytest.fixture
 def phones(tmp_path):
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.ros.bus = "loopback"
     cfg.plugins.dirs = [str(tmp_path / "c")]
     cfg.camera.source = "mobile"

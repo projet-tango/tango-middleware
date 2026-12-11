@@ -44,7 +44,8 @@ DEFAULT_OPTIONS: Dict[str, Any] = {
     "duration": 1.5,
     "pause": 0.5,
     "settle": 0.3,
-    "lost_timeout": 0.7,
+    "pause_after": 0.3,  # tag unseen this long: the robot waits (stopped, clock frozen) until it is seen again
+    "lost_timeout": 5.0,  # unseen this long: the run fails
 }
 
 Sample = Tuple[float, float, float, float]  # t, x, y, tag_theta
@@ -90,13 +91,15 @@ class CalibrationJob:
         self.obs: Optional[RobotObservation] = None
         self._gen = self._run()
         self._last_seen = None
+        self._clock_off = 0.0  # time spent paused, left out of the procedure's clock
+        self._paused_at: Optional[float] = None
 
     # ------------------------------------------------------------------ driving
     def step(self, now: float, obs: RobotObservation, snap: Any = None) -> Dict[str, Any]:
         """Advance the procedure; returns the raw command to send."""
         if self.status != "running":
             return raw_stop(self.output_type)
-        self.now, self.obs = now, obs
+        self.obs = obs
         if obs.visible:
             self._last_seen = now
             if now - self._track_t >= 0.1 and len(self.track) < 3000:
@@ -104,9 +107,22 @@ class CalibrationJob:
                 self.track.append((round(float(obs.tag_x), 4), round(float(obs.tag_y), 4)))
         elif self._last_seen is None:
             self._last_seen = now
-        if now - self._last_seen > self.opt["lost_timeout"]:
-            self.fail("robot tag lost during calibration")
+        lost = now - self._last_seen
+        if lost > self.opt["lost_timeout"]:
+            self.fail(f"robot tag not seen for {lost:.0f} s: is the robot in the camera view, and the field "
+                      "(boundary tags) found?")
             return raw_stop(self.output_type)
+        if lost > self.opt["pause_after"]:
+            # a short loss of the tag (blur, reflection) pauses the procedure instead of ending it: the robot stops
+            # and the procedure's clock stops with it, so its measurements do not count the pause
+            if self._paused_at is None:
+                self._paused_at = now
+                self._say("tag not seen: paused")
+            return raw_stop(self.output_type)
+        if self._paused_at is not None:
+            self._clock_off += now - self._paused_at
+            self._paused_at = None
+        self.now = now - self._clock_off
         try:
             return next(self._gen)
         except StopIteration:
@@ -198,32 +214,60 @@ class CalibrationJob:
         two rates the imbalance, whatever the gain, the dead zone (same raw command) and the wheel base."""
         self.phase = "wheels"
         if self.output_type != "wheels":
-            raise CalibrationError("the 'wheels' procedure needs a 'wheels' output")
-        u = float(self.opt["wheel_raw"])
+            raise CalibrationError(
+                f"the 'wheels' procedure needs a 'wheels' output, and {self.robot}'s commands are {self.output_type}: "
+                "its driver takes a body velocity (Twist), so it applies its own wheel model. Run the 'full' procedure, "
+                "or start a driver that takes [left, right] (alphabot2_wheels.py)")
+        # the command starts at wheel_raw and goes up on its own until both wheels turn the robot: finding
+        # the level is the procedure's job, not the user's
+        start = min(1.0, max(0.05, float(self.opt["wheel_raw"])))
+        ladder = [start] + [u for u in (0.5, 0.75, 1.0) if u > start + 1e-9]
         rates: Dict[str, float] = {}
-        for side, expected in (("left", -1.0), ("right", 1.0)):
-            measured = []
-            for sign in (1.0, -1.0):  # back again, to end where it started
-                rec: List[Sample] = []
-                cmd = raw_primitive(self.output_type, side, sign * u)  # nothing applied yet: the bare wheel
-                yield from self._hold(cmd, self.opt["duration"], rec)
-                yield from self._pause()
-                rec = self._trim(rec)
-                _, _, w = self._velocity(rec)
-                self._say(f"{side} wheel {sign * u:+.3g} -> ω={w:+.3f} rad/s")
-                measured.append(w * sign)
-            w = float(np.mean(measured))
-            self.data.setdefault("wheels", {"raw": u, "rates": {}})["rates"][side] = [float(m) for m in measured]
-            if abs(w) < 0.05:
-                raise CalibrationError(f"the {side} wheel does not turn the robot (command ±{u:.3g}), increase wheel_raw")
-            if measured[0] * measured[1] < 0:
-                raise CalibrationError(f"the {side} wheel gives inconsistent rotations, check its wiring")
-            inverted = w * expected < 0
+        for k, u in enumerate(ladder):
+            rates, still = {}, None
+            for side, expected in (("left", -1.0), ("right", 1.0)):
+                measured = []
+                for sign in (1.0, -1.0):  # back again, to end where it started
+                    rec: List[Sample] = []
+                    cmd = raw_primitive(self.output_type, side, sign * u)  # nothing applied yet: the bare wheel
+                    yield from self._hold(cmd, self.opt["duration"], rec)
+                    yield from self._pause()
+                    rec = self._trim(rec)
+                    _, _, w = self._velocity(rec)
+                    self._say(f"{side} wheel {sign * u:+.3g} -> ω={w:+.3f} rad/s")
+                    measured.append(w * sign)
+                    if abs(w) < 0.05 and sign > 0:
+                        break  # this wheel does not move at this level: no need to try backwards
+                w = float(np.mean(measured))
+                if abs(w) < 0.05 or len(measured) < 2:
+                    still = side
+                    break
+                if measured[0] * measured[1] < 0:
+                    raise CalibrationError(f"the {side} wheel gives inconsistent rotations, check its wiring")
+                self.data.setdefault("wheels", {"raw": u, "rates": {}})["rates"][side] = [float(m) for m in measured]
+                rates[side] = w * expected  # signed: negative when the wheel is wired backwards
+            if still is None:
+                self.data["wheels"]["raw"] = u
+                break
+            if k + 1 < len(ladder):
+                self._say(f"{still} wheel: no rotation at {u:.2g}, trying {ladder[k + 1]:.2g}")
+            elif not rates:
+                raise CalibrationError(
+                    f"{self.robot} does not move, even at full power (±1 on each wheel), although its tag is seen. "
+                    "The commands do not reach the motors: on the robot, the driver prints 'no command for 0.5 s: "
+                    "stopped' after each test when it receives them. If it prints nothing, the messages do not arrive "
+                    "(same ROS_DOMAIN_ID? both on the same network?); if it does, the motors get no power (battery, "
+                    "power switch, GPIO access from a container)")
+            else:
+                raise CalibrationError(f"the {still} wheel does not turn the robot even at full power, the other one does: "
+                                       "check this motor, its wiring and the battery")
+        for side in ("left", "right"):
+            inverted = rates[side] < 0
             self.result["invert_" + side] = inverted
             setattr(self.cal, "invert_" + side, inverted)
-            rates[side] = abs(w)
             if inverted:
                 self._say(f"{side} wheel inverted")
+        rates = {k: abs(v) for k, v in rates.items()}
         # right_wheel_scale multiplies the right command: a right wheel twice as strong gets half of it
         scale = rates["left"] / rates["right"]
         if not 0.33 < scale < 3.0:

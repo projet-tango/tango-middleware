@@ -11,7 +11,7 @@ from tango_mw.web.server import create_web_app
 
 @pytest.fixture(params=["top", "oblique"])
 def app(request, tmp_path):
-    cfg = AppConfig()   # simulated field: boundary tags at (0,0), (1.6,0), (1.6,1.0), (0,1.0), 100 mm
+    cfg = AppConfig(camera={"source": "synthetic"})   # simulated field: boundary tags at (0,0), (1.6,0), (1.6,1.0), (0,1.0), 100 mm
     cfg.ros.bus = "loopback"
     cfg.plugins.dirs = [str(tmp_path / "c")]
     cfg.camera.synthetic.view = request.param

@@ -13,8 +13,8 @@
 *   in degrees (0 = east, clockwise). The middleware maps this world onto the area delimited by the
 *   boundary tags (logical.width / logical.height = 100 in its configuration).
 *
-*   Needs the ROS 2 plugin for GAMA (https://github.com/projet-tango/gama.plugin.ros) and the same
-*   ROS_DOMAIN_ID as the middleware. If the middleware runs with another namespace than /tango,
+*   Needs the ROS 2 plugin for GAMA (https://github.com/projet-tango/gama.plugin.ros), and the
+*   middleware's ROS_DOMAIN_ID in the 'ROS domain' parameter (42 by default). If the middleware runs with another namespace than /tango,
 *   change 'ns' below.
 * Tags: ros, ros2, robots, tango
 */
@@ -35,8 +35,11 @@ global {
 	float border <- 10.0;           // waypoints stay this far from the edges
 
 	// ------------------------------------------------------------------ ROS
+	// the ROS domain of the middleware (its ROS_DOMAIN_ID, shown in its interface): the plugin does not read
+	// the ROS_DOMAIN_ID environment variable, a node joins the domain it is given (0 otherwise)
+	int ros_domain <- 42;
 	string ns <- "/tango";
-	ros_node node <- ros_node("gama_tango_demo");
+	ros_node node <- ros_node("gama_tango_demo", ros_domain);
 	ros_topic requests_topic <- ros_topic(ns + "/requests", "std_msgs/msg/String");
 	ros_topic state_topic <- ros_topic(ns + "/robots/state", "std_msgs/msg/String");
 	ros_publisher requests <- ros_publisher(node, requests_topic);
@@ -56,7 +59,7 @@ global {
 		}
 		bool ready <- ros_wait_for_subscriber(requests, 3000);
 		if !ready {
-			write "Nobody listens on " + ns + "/requests: is the middleware running, with the same ROS_DOMAIN_ID?";
+			write "Nobody listens on " + ns + "/requests on ROS domain " + ros_domain + ": is the middleware running, with ROS_DOMAIN_ID=" + ros_domain + "? (parameter 'ROS domain')";
 		}
 		// ask the middleware to place every robot, one after the other
 		map<string, unknown> targets <- [];
@@ -158,6 +161,7 @@ species tango_robot {
 experiment demo type: gui {
 	// GAMA must run in real time: the robots move in the real world
 	float minimum_cycle_duration <- 0.1;
+	parameter "ROS domain (the middleware's ROS_DOMAIN_ID)" var: ros_domain min: 0 max: 232;
 	parameter "Cruise speed (units/s)" var: cruise_speed min: 0.0 max: 30.0;
 	parameter "Distance kept between robots" var: keep_away min: 0.0 max: 40.0;
 

@@ -37,7 +37,14 @@ def create_web_app(app: App) -> FastAPI:
 
     @api.get("/")
     def index():
-        return FileResponse(STATIC / "index.html")
+        # each script and style sheet carries its modification time, so a browser never runs an old one
+        # next to a newer middleware
+        import re as _re
+
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        stamp = lambda m: f'{m.group(1)}/static/{m.group(2)}?v={int((STATIC / m.group(2)).stat().st_mtime)}"'
+        html = _re.sub(r'((?:src|href)=")/static/([\w.-]+\.(?:js|css))"', stamp, html)
+        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     # ------------------------------------------------------------------ status
     @api.get("/api/status")
@@ -56,7 +63,7 @@ def create_web_app(app: App) -> FastAPI:
     @api.get("/api/network")
     def network():
         info = app.bus.network_info()
-        return {"info": info, "topic_map": topic_map(app.cfg), "bus": app.bus.kind, "bus_error": app.bus_error}
+        return {"info": info, "topic_map": topic_map(app.eff), "bus": app.bus.kind, "bus_error": app.bus_error}
 
     # ------------------------------------------------------------------ config
     @api.get("/api/config")
@@ -375,6 +382,52 @@ def create_web_app(app: App) -> FastAPI:
             return {**deploy.discover_robots(app.bus.network_info(), tpl, app.cfg), "template": tpl}
         except ValueError as exc:
             _bad(exc)
+
+    @api.get("/api/discovery")
+    def discovery_get(refresh: bool = False):
+        snap = app.discovery_tick() if refresh else app.discovery.snapshot
+        return {**snap, "enabled": app.cfg.ros.discovery, "bus": app.bus.kind, "error": app.discovery.error}
+
+    @api.post("/api/discovery/adopt")
+    def discovery_adopt(data: Dict[str, Any] = Body(...)):
+        try:
+            r = app.adopt_robot(str(data.get("name", "")), data.get("output"))
+        except (ValueError, ValidationError) as exc:
+            _bad(exc)
+        return {"robot": r.model_dump()}
+
+    @api.post("/api/discovery/fix/{name}")
+    def discovery_fix(name: str):
+        try:
+            return {"output": app.fix_robot_output(name)}
+        except ValueError as exc:
+            _bad(exc)
+
+    @api.post("/api/discovery/ignore")
+    def discovery_ignore(data: Dict[str, Any] = Body(...)):
+        app.ignore_on_ros(str(data.get("name", "")), bool(data.get("ignore", True)))
+        return {"ignored": app.cfg.ros.discovery_ignore}
+
+    @api.post("/api/sequence")
+    def sequence_start(data: Dict[str, Any] = Body(...)):
+        try:
+            return app.start_sequence(str(data.get("kind", "")), data.get("robots"))
+        except (ValueError, RuntimeError) as exc:
+            _bad(exc)
+
+    @api.delete("/api/sequence")
+    def sequence_cancel():
+        app.cancel_sequence()
+        return app.sequence
+
+    @api.post("/api/robots/{name}/check")
+    def robot_check(name: str, data: Dict[str, Any] = Body(default={})):
+        try:
+            return app.manager.start_check(name, data.get("options") or {}).describe()
+        except KeyError:
+            _bad(ValueError(f"unknown robot {name}"), 404)
+        except RuntimeError as exc:
+            _bad(exc, 409)
 
     @api.post("/api/robots/{name}/identify")
     def identify(name: str, data: Dict[str, Any] = Body(default={})):

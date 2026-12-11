@@ -26,7 +26,7 @@ This manual walks through a complete, concrete setup from scratch:
 |---|---|
 | A PC (Linux, Windows or macOS) | runs the middleware and, usually, GAMA |
 | ROS 2 (Humble, Jazzy…) | on the PC and on the robots, same `ROS_DOMAIN_ID` |
-| 3 differential robots | each listening to `geometry_msgs/Twist` on `/robotN/cmd_vel` |
+| 3 differential robots | each with a ROS 2 driver on `/robotN/wheels` or `/robotN/cmd_vel` (AlphaBot2: `alphabot2_wheels.py`) |
 | An Android phone (Android 7+) | the camera. An iPhone also works through a web page |
 | A phone holder | a mic stand, a tripod with an arm, or a clamp on a shelf, ~1.8 m above the floor |
 | A printer, A4 paper (matte if possible), scissors, tape | for the tags |

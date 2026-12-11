@@ -48,7 +48,7 @@ def test_parallax_shift():
 
 
 def run_oblique(tag_height_in_config: float):
-    cfg = AppConfig()
+    cfg = AppConfig(camera={"source": "synthetic"})
     cfg.camera.synthetic.view = "oblique"
     cfg.camera.synthetic.randomize_dynamics = False
     cfg.camera.synthetic.robot_tag_height = 0.12

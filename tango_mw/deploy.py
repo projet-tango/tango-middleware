@@ -276,3 +276,139 @@ class IdentifyJob:
     def describe(self) -> Dict[str, Any]:
         return {"robot": self.robot, "procedure": "identify", "status": self.status, "phase": self.phase,
                 "result": self.result, "error": self.error, "log": self.log[-20:]}
+
+
+# --------------------------------------------------------------------------- motion test
+
+
+class MotionCheckJob:
+    """Short forward move then a left turn, measured by the camera, to check the whole chain before a
+    demo: the driver obeys, the tag is the right way round, the wheels are not swapped or reversed.
+
+    Uses the robot's own commands (its output and the wheel inversions/imbalance already calibrated), and
+    brings the robot back where it started. Needs the field located and the robot's tag seen.
+    """
+
+    kind = "check"
+    procedure = "check"
+
+    def __init__(self, robot: RobotConfig, options: Optional[Dict[str, Any]] = None):
+        from .control.robot_model import raw_primitive, raw_stop
+
+        self._prim, self._stop = raw_primitive, raw_stop
+        self._cal = c = robot.calibration
+        self.robot = robot.name
+        self.output_type = robot.output.type
+        wheels = self.output_type == "wheels"
+        o = {"duration": 0.7, "pause": 0.5, "min_move": 0.02, "min_turn_deg": 8.0,
+             "forward": min(0.8, max(0.4, c.wheel_deadband + 0.15)) if wheels else c.linear_deadband + 0.12,
+             "turn": min(0.8, max(0.45, (c.wheel_turn_deadband if c.wheel_turn_deadband is not None else c.wheel_deadband) + 0.15))
+             if wheels else c.angular_deadband + 1.0}
+        o.update(options or {})
+        self.opt = o
+        self.status, self.phase, self.error = "running", "start", None
+        self.result: Dict[str, Any] = {}
+        self.log: List[str] = []
+        self._t0: Optional[float] = None
+        self._samples: Dict[str, List[Tuple[float, float, float]]] = {}
+        # (phase, duration, motion kind or None, sign)
+        p, d = o["pause"], o["duration"]
+        self._plan = [("ref0", p, None, 0), ("forward", d, "forward", 1), ("ref1", p, None, 0),
+                      ("turn", d, "turn", 1), ("ref2", p, None, 0), ("unturn", d, "turn", -1),
+                      ("back", d, "forward", -1), ("end", p, None, 0)]
+
+    def step(self, now: float, obs, snap=None) -> Dict[str, Any]:
+        if self.status != "running":
+            return self._stop(self.output_type)
+        if self._t0 is None:
+            self._t0 = now
+            if not obs.visible:
+                self.fail("the robot's tag is not seen: assign its tag and put it in view first")
+                return self._stop(self.output_type)
+        t = now - self._t0
+        for name, dur, kind, sign in self._plan:
+            if t < dur:
+                if name != self.phase:
+                    if self.phase == "ref1":
+                        self._judge_forward()
+                    if self.phase == "ref2":
+                        self._judge_turn()
+                    self.phase = name
+                if kind is None:
+                    if obs.visible and t > dur / 2:
+                        self._samples.setdefault(name, []).append((obs.x, obs.y, obs.theta))
+                    return self._stop(self.output_type)
+                u = self.opt["forward" if kind == "forward" else "turn"]
+                return self._prim(self.output_type, kind, sign * u, self._cal)
+            t -= dur
+        self._finish()
+        return self._stop(self.output_type)
+
+    def _mean(self, name: str):
+        s = self._samples.get(name)
+        if not s:
+            return None
+        a = np.array(s)
+        return a[:, 0].mean(), a[:, 1].mean(), math.atan2(np.sin(a[:, 2]).mean(), np.cos(a[:, 2]).mean())
+
+    def _judge_forward(self) -> None:
+        a, b = self._mean("ref0"), self._mean("ref1")
+        if a is None or b is None:
+            self.result["forward"] = {"ok": False, "problem": "tag not seen during the test"}
+            return
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        along = dx * math.cos(a[2]) + dy * math.sin(a[2])
+        side = -dx * math.sin(a[2]) + dy * math.cos(a[2])
+        dth = math.degrees(wrap_angle(b[2] - a[2]))
+        r = {"along_m": round(along, 3), "side_m": round(side, 3), "turned_deg": round(dth, 1)}
+        dist = math.hypot(dx, dy)
+        if dist < self.opt["min_move"] and abs(dth) >= self.opt["min_turn_deg"]:
+            r["problem"] = "spun instead of going forward: one wheel is wired backwards (calibration fixes it)"
+        elif dist < self.opt["min_move"]:
+            r["problem"] = "did not move: driver not running, wrong topic, or command below the dead zone (calibrate)"
+        elif along < -0.5 * dist:
+            r["problem"] = "went backwards: the tag's FRONT arrow points to the back of the robot, or both wheels are wired backwards"
+        elif abs(side) > abs(along):
+            r["problem"] = "went sideways: the tag is turned by 90° on the robot (FRONT arrow towards the front)"
+        elif abs(dth) > 25:
+            r["problem"] = "curved strongly: one wheel much weaker than the other (calibration fixes it)"
+        r["ok"] = "problem" not in r
+        self.result["forward"] = r
+        self.log.append("forward: " + (r.get("problem") or f"ok, {along * 100:.0f} cm"))
+
+    def _judge_turn(self) -> None:
+        a, b = self._mean("ref1"), self._mean("ref2")
+        if a is None or b is None:
+            self.result["turn"] = {"ok": False, "problem": "tag not seen during the test"}
+            return
+        dth = math.degrees(wrap_angle(b[2] - a[2]))
+        r = {"turned_deg": round(dth, 1)}
+        if abs(dth) < self.opt["min_turn_deg"]:
+            r["problem"] = "did not turn: command below the dead zone for turning in place (calibrate)"
+        elif dth < 0:
+            r["problem"] = "turned right when asked to turn left: left and right wheels swapped (wiring or pins)"
+        r["ok"] = "problem" not in r
+        self.result["turn"] = r
+        self.log.append("turn: " + (r.get("problem") or f"ok, {dth:.0f}°"))
+
+    def _finish(self) -> None:
+        if "forward" not in self.result:
+            self._judge_forward()
+        if "turn" not in self.result:
+            self._judge_turn()
+        self.result["problems"] = [x["problem"] for x in (self.result["forward"], self.result["turn"]) if x.get("problem")]
+        self.result["ok"] = not self.result["problems"]
+        self.status, self.phase = "done", "done"
+
+    def cancel(self) -> None:
+        if self.status == "running":
+            self.status = "cancelled"
+            self.log.append("cancelled")
+
+    def fail(self, msg: str) -> None:
+        self.status, self.error = "failed", msg
+        self.log.append("failed: " + msg)
+
+    def describe(self) -> Dict[str, Any]:
+        return {"robot": self.robot, "procedure": "check", "status": self.status, "phase": self.phase,
+                "result": self.result, "error": self.error, "log": self.log[-20:]}
