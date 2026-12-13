@@ -1,342 +1,254 @@
 ---
-name: Tango middleware
-description: The operator web UI of the TANGO middleware, drawn as a quiet floor plan in Floor Notation, pared.
+name: TANGO middleware
+description: A black-and-white operator workspace for adjusting settings beside live evidence.
 colors:
-  tango-red: "#E63329"
-  tango-red-ink: "#BF2A20"
-  estop-danger: "#B3261E"
-  bone: "#F3EFE6"
-  floor: "#FBF9F4"
-  paper: "#FFFFFF"
-  ink: "#141414"
-  graphite: "#5C5A55"
-  hair: "#D8D2C5"
-  hair-soft: "#E8E3D9"
-  ok-green: "#1D7442"
-  warn-ochre: "#8A5300"
-  warn-fill: "#FBEFD6"
-  bad-fill: "#FBE4E1"
+  ink: "#111"
+  muted: "#555"
+  line: "#d4d4d4"
+  surface: "#f5f5f5"
+  paper: "white"
+  accent: "#ff2975"
+  accent-hover: "#ff5d97"
+  danger: "#ae1827"
+  ok: "#17613c"
+  warn: "#835300"
+  button-hover: "#ededed"
+  field-border: "#888"
+  video-ground: "#e5e5e5"
+  changes-ground: "#fff4f8"
+  danger-ground: "#fff0f2"
+  selection: "#ffc1d7"
 typography:
   display:
-    fontFamily: "Bricolage Grotesque, Geist, system-ui, sans-serif"
+    fontFamily: "Bricolage, Arial, sans-serif"
+    fontSize: "42px"
+    fontWeight: 750
+    lineHeight: 1.1
+    letterSpacing: "-0.035em"
+  headline:
+    fontFamily: "Bricolage, Arial, sans-serif"
+    fontSize: "24px"
+    fontWeight: 650
+    lineHeight: 1.2
+    letterSpacing: "-0.02em"
+  wordmark:
+    fontFamily: "Bricolage, Arial, sans-serif"
     fontSize: "28px"
     fontWeight: 800
     lineHeight: 1
-    letterSpacing: "-0.01em"
-  wordmark:
-    fontFamily: "Bricolage Grotesque, Geist, system-ui, sans-serif"
-    fontSize: "22px"
-    fontWeight: 800
-    lineHeight: 1
-    letterSpacing: "0.02em"
-  headline:
-    fontFamily: "Geist, system-ui, -apple-system, Segoe UI, sans-serif"
-    fontSize: "20px"
-    fontWeight: 600
-    lineHeight: 1.2
-    letterSpacing: "-0.01em"
+    letterSpacing: "-0.02em"
   title:
-    fontFamily: "Geist, system-ui, -apple-system, Segoe UI, sans-serif"
+    fontFamily: "Geist, Arial, sans-serif"
     fontSize: "16px"
-    fontWeight: 600
-    lineHeight: 1.3
+    lineHeight: 1.35
   body:
-    fontFamily: "Geist, system-ui, -apple-system, Segoe UI, sans-serif"
+    fontFamily: "Geist, Arial, sans-serif"
+    fontSize: "16px"
+    fontWeight: 400
+    lineHeight: 1.5
+  control-label:
+    fontFamily: "Geist, Arial, sans-serif"
     fontSize: "14px"
-    fontWeight: 400
-    lineHeight: 1.45
-    fontFeature: "tnum"
-  label:
-    fontFamily: "Geist, system-ui, -apple-system, Segoe UI, sans-serif"
-    fontSize: "13px"
-    fontWeight: 400
-    lineHeight: 1.45
-  notation:
-    fontFamily: "Bricolage Grotesque, Geist, system-ui, sans-serif"
-    fontSize: "13px"
     fontWeight: 600
+  help:
+    fontFamily: "Geist, Arial, sans-serif"
+    fontSize: "13px"
+    lineHeight: 1.5
   mono:
-    fontFamily: "Geist Mono, ui-monospace, Cascadia Mono, Consolas, monospace"
-    fontSize: "12px"
-    fontWeight: 400
-    lineHeight: 1.45
+    fontFamily: "ui-monospace, Consolas, monospace"
+    fontSize: "13px"
+    lineHeight: 1.6
 rounded:
-  chip: "2px"
-  sm: "3px"
-  full: "50%"
+  button: "11px"
+  field: "8px"
+  video: "16px"
+  video-label: "6px"
+  circle: "50%"
 spacing:
-  xs: "4px"
-  sm: "8px"
-  md: "12px"
-  lg: "16px"
-  xl: "20px"
-  2xl: "24px"
-  rail: "76px"
-  drawer: "440px"
-  inspector: "320px"
-  topbar: "60px"
-  events: "36px"
+  "8": "8px"
+  "12": "12px"
+  "16": "16px"
+  "20": "20px"
+  "24": "24px"
+  "28": "28px"
+  "42": "42px"
 components:
   button:
     backgroundColor: "{colors.paper}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.sm}"
-    padding: "0 12px"
-    height: "34px"
+    rounded: "{rounded.button}"
+    padding: "10px 16px"
   button-primary:
-    backgroundColor: "{colors.ink}"
-    textColor: "{colors.paper}"
-    rounded: "{rounded.sm}"
-    padding: "0 12px"
-    height: "34px"
-  button-ghost:
-    backgroundColor: "transparent"
+    backgroundColor: "{colors.accent}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.sm}"
-    padding: "0 12px"
-    height: "34px"
-  button-small:
-    rounded: "{rounded.sm}"
-    padding: "0 10px"
-    height: "28px"
+    rounded: "{rounded.button}"
+    padding: "10px 16px"
+  button-primary-hover:
+    backgroundColor: "{colors.accent-hover}"
+  button-quiet:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.button}"
+    padding: "10px 0"
+  button-stop:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.danger}"
+    rounded: "{rounded.button}"
+    padding: "10px 16px"
+  button-stop-engaged:
+    backgroundColor: "{colors.danger}"
+    textColor: "{colors.paper}"
   input:
     backgroundColor: "{colors.paper}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.sm}"
-    padding: "0 8px"
-    height: "32px"
-  estop:
-    backgroundColor: "{colors.estop-danger}"
-    textColor: "{colors.paper}"
-    rounded: "{rounded.sm}"
-    padding: "0 16px 0 14px"
-    height: "44px"
-  estop-engaged:
-    backgroundColor: "{colors.paper}"
-    textColor: "{colors.tango-red-ink}"
-    rounded: "{rounded.sm}"
-    height: "44px"
-  mode-switch:
-    backgroundColor: "{colors.bone}"
-    textColor: "{colors.graphite}"
-    rounded: "{rounded.sm}"
-    padding: "2px"
-  mode-switch-checked:
-    backgroundColor: "{colors.paper}"
-    textColor: "{colors.ink}"
-    height: "28px"
-  rail-item:
-    backgroundColor: "transparent"
-    textColor: "{colors.graphite}"
-    rounded: "{rounded.sm}"
-    height: "58px"
-  rail-item-active:
-    backgroundColor: "{colors.paper}"
-    textColor: "{colors.ink}"
-  layer-toggle:
-    backgroundColor: "{colors.paper}"
-    textColor: "{colors.graphite}"
-    rounded: "{rounded.sm}"
-    height: "30px"
-  robot-chip:
-    backgroundColor: "{colors.paper}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.chip}"
-    height: "18px"
-  robot-chip-selected:
-    backgroundColor: "{colors.tango-red-ink}"
-    textColor: "{colors.paper}"
-  toast:
+    rounded: "{rounded.field}"
+    padding: "9px 11px"
+  step-current:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.paper}"
-    rounded: "{rounded.sm}"
-    padding: "10px 10px 10px 14px"
-  toast-bad:
-    backgroundColor: "{colors.tango-red-ink}"
-    textColor: "{colors.paper}"
-  alert-bad:
-    backgroundColor: "{colors.bad-fill}"
+    rounded: "{rounded.button}"
+    padding: "8px 13px"
+  video:
+    backgroundColor: "{colors.video-ground}"
+    rounded: "{rounded.video}"
+  changes:
+    backgroundColor: "{colors.changes-ground}"
     textColor: "{colors.ink}"
-    padding: "8px 20px"
-  alert-warn:
-    backgroundColor: "{colors.warn-fill}"
+    padding: "12px 4%"
+  setting-comparison:
     textColor: "{colors.ink}"
-    padding: "8px 20px"
-  savebar:
+    padding: "16px 0 0"
+  message:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.paper}"
-    padding: "8px 20px"
+    rounded: "{rounded.button}"
+    padding: "13px 20px"
 ---
 
-# Design System: Tango middleware
+# Design System: TANGO middleware
 
 ## Overview
 
-**Creative North Star: "Floor Notation, pared"**
+**Creative North Star: "Régler et comprendre"**
 
-The scene is the app. One quiet floor plan fills the centre of the screen and every task (setup, robots, calibration, camera, expert settings) opens beside it, as a drawer from the left rail or as the inspector on the right. The plan is drawn the way a choreographer or a surveyor notates a floor: a bone ground, a lighter field, ink hairlines at 1px, and registration crosshairs where the boundary tags lock the field. Nothing is annotated except the robot under the eye.
+The workspace makes a setting understandable by keeping its live evidence beside the control. Strong black-and-white contrast comes from the official TANGO identity; rounded controls and large Bricolage headings give a plain, approachable working surface. Pink identifies primary continuation and keeping the current settings. It is an interface accent, not an official TANGO brand colour.
 
-The interface is a working tool for modellers, often run live in front of an audience and sometimes projected. Density is moderate: a single status sentence in the top bar says how the bench is, state is carried by line weight, dash and mark shape before colour, and the one loud object on screen is the emergency stop. Panels are white sheets laid on the bone ground with hairline seams, not floating cards.
-
-The system is related to the TANGO project site, not a copy of it. The link is carried by the logo figures in the top-left mark beside a Bricolage Grotesque wordmark and by one shared reminder, the Tango red (#E63329); the site's wider token set is not reproduced. The world refuses the category's tab-per-subsystem console and its dark fleet-map dashboard.
+The interface is moderately dense: the image has room to be read, while exact values, units, trade-offs and measured results stay available. Task sections are divided by fine grey rules rather than stacked decorative cards. The official supplied logo is used intact and credited to Eloi Landes. The rejected beige palette, floor-plan console and decorative rails do not define this system.
 
 **Key Characteristics:**
-- A light, paper-and-ink world: bone ground, white panels, near-black ink, warm greys.
-- One accent, Tango red, reserved for the selection and the active item; a separate darker red only on the emergency stop.
-- State by weight, dash and shape first, colour second.
-- Hairline construction: 1px rules and 3px corners everywhere; shadows only for things that truly float.
-- Three typefaces with fixed jobs: Geist for the UI, Geist Mono for numbers that are read as coordinates, Bricolage Grotesque for names, the wordmark and scene notation.
+- Black text, white ground, restrained grey separators and one pink action accent.
+- Local Geist for controls and readable measurements; local Bricolage for headings and wordmark.
+- Clear rounded controls and image frames with a visible black focus outline.
+- Live evidence beside precise controls, followed by an explicit keep-or-undo decision.
+- Responsive reading order: evidence first, contextual controls immediately after.
+
+This is a code-led record of the implemented operator workspace, not an approved visual comp. The primary source is `tango_mw/web/static/workspace.css`, with structure and behaviour from `workspace.html` and `workspace.js`. The root route serves that workspace. `/tools` remains a compatibility surface using `tools.html`, its existing `style.css`, and the black/white/pink overrides in `tools-theme.css`; its older component geometry is not the model for new workspace screens.
 
 ## Colors
 
-A warm paper palette of bone, white and ink, with a single red that marks what is selected.
+The palette is neutral and high contrast, with a vivid action accent and meaningful status colours. The frontmatter records source values; names describe their implemented use.
 
 ### Primary
-- **Tango Red** (#E63329): the selection. Fill of the selected robot's body, its 2px ring, its move line, target cross and arrowhead, its trail; the attention flag on a rail item; the fitted model line and end point in calibration charts. Shared with the TANGO site and the only colour borrowed from it.
-- **Tango Red Ink** (#BF2A20): the same red darkened for text and small marks (5.4:1 on white). Selected robot chip, scene move labels, the active rail icon, focus outlines, bad-state text, the bad toast, the engaged hold-to-drive button.
-
-### Secondary
-- **E-STOP Danger** (#B3261E): the emergency stop and nothing else. Fill of the "Stop all" button at rest, border and icon once engaged.
+- **Action Pink** (`accent`): continuation buttons, Keep settings and assigned tag markers. Its lighter hover is a button state, not another brand accent.
 
 ### Neutral
-- **Bone** (#F3EFE6): the app ground; the rail, the mode-switch well, row hovers, log blocks.
-- **Floor** (#FBF9F4): the field polygon inside the plan, and the knock-out stroke behind scene labels.
-- **Paper** (#FFFFFF): panels (top bar, drawer, inspector, events strip), buttons, inputs, chips.
-- **Ink** (#141414): text, scene lines, robot bodies, primary buttons, toasts, the save bar.
-- **Graphite** (#5C5A55): secondary text, labels, notes, unselected move lines and trails (6:1 on bone).
-- **Hair** (#D8D2C5): 1px rules, button and input borders, scrollbar thumbs.
-- **Hair Soft** (#E8E3D9): the quieter seam between shell columns, list dividers, chart gridlines.
-- **OK Green** (#1D7442), **Warn Ochre** (#8A5300) with **Warn Fill** (#FBEFD6), and **Bad Fill** (#FBE4E1): status marks, status text and alert bands only.
+- **Ink / Paper** (`ink`, `paper`): text, selected navigation, focus and the main white ground; current steps invert these roles.
+- **Muted / Line / Surface** (`muted`, `line`, `surface`): secondary text, fine separators and neutral notices or code surfaces.
+- **Control Neutrals** (`button-hover`, `field-border`, `video-ground`): button hover, input strokes and the image loading ground.
+- **Selection** (`selection`): selected text with ink text.
 
-### Named Rules
-**The One Selection Rule.** Tango red marks the selected robot and the active item. If more than one robot on the plan is red, something is wrong.
+### Functional states
+- **Ready Green / Warning Ochre / Danger Red** (`ok`, `warn`, `danger`): status words; danger also outlines the global stop and fills its engaged state.
+- **Live-change Tint / Danger Tint** (`changes-ground`, `danger-ground`): the live unsaved-settings strip and stopped/error notice.
 
-**The Stop Owns Its Red Rule.** E-STOP Danger (#B3261E) appears on the emergency stop alone; no other control or banner borrows it.
-
-**The Mark Not The Line Rule.** Status colour sits on the dot, the chip or the word, never on a whole row or panel. A step that is to do keeps ink text and gets a red mark and a "to do" suffix.
+**The Action and State Rule.** Pink identifies primary continuation, keeping settings and assigned image tags. Green, ochre and red communicate measured status or stop/error conditions; preserve their accompanying words.
 
 ## Typography
 
-**Display Font:** Bricolage Grotesque (with Geist fallback)
-**Body Font:** Geist (with system-ui, Segoe UI)
-**Label/Mono Font:** Geist Mono (with ui-monospace, Cascadia Mono, Consolas)
+**Display Font:** local Bricolage (Bricolage Grotesque source file), with Arial and sans-serif fallbacks.
+**Body Font:** local Geist, with Arial and sans-serif fallbacks.
+**Mono Font:** platform monospace for preformatted output only.
 
-**Character:** Geist is a plain, exact UI sans that keeps the tool quiet; Bricolage Grotesque, heavy and slightly quirky, names things (the wordmark, the selected robot, robot cards) and writes the notation on the plan. All fonts are self-hosted; numerals are tabular everywhere.
+The pairing gives task headings a strong silhouette while keeping controls and changing values plain. Numeric alignment comes from `font-variant-numeric: tabular-nums` on the root; measurements do not use a separate loaded mono family.
 
 ### Hierarchy
-- **Display** (Bricolage 800, 28px, 1): the selected robot's name at the head of the inspector. Robot cards in the Robots drawer use the same face at 20px.
-- **Wordmark** (Bricolage 800, 22px, 1, +0.02em): "TANGO" beside the logo figures; hidden on phones.
-- **Headline** (Geist 600, 20px, 1.2, -0.01em): drawer and inspector titles.
-- **Title** (Geist 600, 16px, 1.3): section heads inside drawers (14px inside the inspector); h4 at 14px.
-- **Body** (Geist 400, 14px, 1.45): all UI text, buttons, inputs, the status sentence (18px in Present mode). Notes and leads cap at 60 to 70ch.
-- **Label** (Geist 400, 13px): notes, field labels, key names in key/value lists, table text, small buttons; 12px for field hints.
-- **Notation** (Bricolage 600, 13px): scene annotations (move labels, axis letters); boundary tag numbers at 12px.
-- **Mono** (Geist Mono 400, 12 to 13px): coordinates, values in key/value lists, event times, logs, grid labels (11px), chart ticks (10px), the video caption.
+- **Display:** the task title; the frontmatter desktop role reduces to (34px) on phones. Titles are limited to (28ch).
+- **Headline:** contextual section headings; reduces to (23px) on phones.
+- **Wordmark:** TANGO beside the official image; reduces to (25px) on phones.
+- **Title:** short subsection heads in the body face.
+- **Body:** instructions and form controls; root size reduces to (15px) on phones. Ordinary paragraphs have a (72ch) maximum.
+- **Control label:** exact-value headings, with a stronger label and adjacent numeric value.
+- **Help:** consequences and trade-offs. Small video captions, units/endpoints and measurement notes use (12px); the footer uses (11px).
 
-### Named Rules
-**The Coordinates Are Mono Rule.** Any number the operator reads as a position, pose or measured value is set in Geist Mono; prose numbers stay in Geist with tabular figures.
-
-**The Names Are Bricolage Rule.** Bricolage Grotesque is for names and notation (wordmark, robot names, scene labels), never for running UI text or controls.
+**The Two Voices Rule.** Use Bricolage for the wordmark and task headings. Use Geist for instructions, controls and measurements; tabular figures keep changing values readable.
 
 ## Layout
 
-A fixed application shell, full height, no page scroll on desktop. From top to bottom: a 60px top bar (mark, status sentence, Setup/Run/Present switch, E-STOP), full-width alert bands and save bars when present, the shell, and a 36px events strip. The shell is a four-column grid: a 76px rail, an optional 440px drawer, the stage (the plan, filling all remaining space), and a 320px inspector. Panels are separated by 1px Hair Soft seams.
+The primary workspace has a compact sticky header containing logo, project selection, full controls and global stop. A horizontal row of seven directly accessible setup steps follows it. Main content is centred within (1600px), padded (28px 4% 32px) on desktop. A task title and short explanation precede the working area.
 
-The stage holds the plan SVG edge to edge; a layer bar (Plan, Video, Trails, GAMA grid) floats 14px from the top-left and the camera picture-in-picture (220px wide, 4:3) sits 14px from the bottom-left. Swapping makes the video fill the stage and shrinks the plan to a 300 x 230px inset at bottom-right.
+The recurring desktop grid gives evidence and controls a (1.65fr / 1fr) split with a minimum control width of (320px) and a (42px) gap. Evidence is sticky at (112px), moving to (175px) while the live-changes strip is present. The project screen uses equal columns. Camera thumbnails use two columns; the primary video uses a contained image in an aspect-ratio frame (1.65), never a cropped decorative background.
 
-Spacing works in a 4px rhythm with 8, 12, 16, 20 and 24px the common steps: 24px drawer gutters, 20px inspector and top-bar gutters, 8px gaps between controls in a row, 28px above section heads.
+At (1000px) and below, the workspace becomes one column with a (30px) gap, evidence stops sticking, and page padding becomes (24px). At (620px) and below, the header wraps, page padding becomes (23px 20px), camera thumbnails stack and the step row remains horizontally scrollable. The changes strip becomes part of the page flow. On wide recognition screens from (1250px), the evidence video is limited to (300px) high with ratio (2), leaving room for measurements.
 
-Present mode removes the rail, drawer, inspector, events strip, layer bar and save bars, leaving the top bar and the scene alone, with a larger status sentence and robot chips.
-
-Responsive steps: at 1280px the inspector narrows to 290px and the drawer to 400px. At 1080px the page scrolls, the status sentence drops to a second top-bar row, the stage takes 62vh above the inspector, and the drawer becomes a full-height overlay beside the rail with a dimmed scrim. At 640px the rail becomes a bottom tab bar, the events strip hides, the E-STOP collapses to its icon (its label returns when engaged), the wordmark hides, and form fields stack.
+Controls use repeated small gaps, labels above or beside values, and fine top rules between related groups. A section's final primary continuation is separated by a top rule. Recognition uses local section links and a longer control column; motion trial controls and downloadable recorded results remain within that flow.
 
 ## Elevation & Depth
 
-Flat by default. Depth comes from tone (white panels on bone, the floor polygon lighter than the ground) and 1px seams; the top bar's bottom edge is itself a 1px hairline shadow. Real shadows are kept for the few things that sit above the plane: the selected mode and active rail item (a 1 to 2px lift), the emergency stop at rest (a soft red glow that disappears once engaged), the video picture-in-picture, and toasts.
+The workspace is flat. White ground, grey rules, neutral notice backgrounds and black selected states establish hierarchy. Sticky positioning keeps evidence and live state visible without giving those sections shadows. The transient bottom-centred message alone uses the source shadow (`0 8px 24px #0002`).
 
-### Shadow Vocabulary
-- **Hairline seam** (`box-shadow: 0 1px 0 #D8D2C5`): the top bar's lower edge.
-- **Lift** (`box-shadow: 0 1px 2px rgba(20,20,20,.12)`): the checked mode in the mode switch; the active rail item uses `0 1px 2px rgba(20,20,20,.08)`.
-- **Stop glow** (`box-shadow: 0 2px 6px rgba(179,38,30,.28)`): the E-STOP at rest only.
-- **Float** (`box-shadow: 0 6px 20px rgba(20,20,20,.18)`): the video picture-in-picture and the plan inset when swapped (.25).
-- **Overlay** (`box-shadow: 0 8px 24px rgba(20,20,20,.25)`): toasts.
-- **Focus well** (`box-shadow: 0 0 0 3px rgba(20,20,20,.08)`): focused inputs, with an ink border.
-
-### Named Rules
-**The Sheets Not Cards Rule.** Panels are sheets on the ground, divided by hairlines; they carry no shadow and no rounded corners of their own.
+**The Flat Workspace Rule.** Working sections stay flat, separated by spacing and fine rules. The transient message is the floating surface with a shadow.
 
 ## Shapes
 
-Nearly square. Every control, chip, toast, picture-in-picture and fieldset has a 3px corner; robot name chips on the plan use 2px. Circles are reserved for status dots, robot rings and registration marks. Borders are 1px (2px only on the engaged E-STOP).
-
-The plan has its own geometry: robots are ink arrowhead darts that point along their heading, framed by a 22px ring that appears dotted on hover and solid red when selected; boundary tags are registration crosshairs (circle, filled square, two crossing lines) with their id beside them; a goal is a target cross; a requested heading is a dashed arrow.
-
-State marks use shape as well as colour: OK is a filled green dot, warning a hollow ochre ring, bad a red square, idle a graphite dot. A lost robot becomes a hollow dashed dart; a boundary tag not currently seen becomes a dashed, faded crosshair; a disabled robot fades to half opacity.
+Buttons and messages have the same clear rounded corners; input fields are slightly tighter, image frames broader, and image labels smaller. The precise radii live in the frontmatter. Controls and separators generally use a (1px) stroke. Current-step numbers are circular outlined markers (23px); current steps invert their number and button colours. Selected camera tiles use a (3px) black outline offset by (2px). Assigned image-tag labels are rounded capsules (20px radius), while crop selection is a direct pink rectangle over the image.
 
 ## Components
 
 ### Buttons
-Quiet, squared, bordered sheets of paper; ink is the only strong fill.
-- **Shape:** gently squared (3px), 34px tall, 14px Geist 500.
-- **Default:** paper fill, 1px Hair border, ink text; hover darkens the border to ink; active nudges down 1px.
-- **Primary:** ink fill with white text; hover lifts to #2B2B2B. One primary per row of actions.
-- **Ghost:** transparent fill, same border. **Danger:** red-ink text, red-ink border on hover.
-- **Small:** 28px tall, 13px text. **Icon:** 34px square, borderless until hover.
-- **Pressed toggles:** ink fill with white text.
-- **Disabled:** transparent, soft border, muted text, no cursor.
+Bordered white buttons use ink strokes and text. Primary buttons add the pink fill and weight (650); stop buttons use danger text and border at the same weight. The engaged stop has white text on danger. Quiet actions retain an underline and transparent border. Hover uses the neutral fill except for the pink primary. Disabled buttons use grey text, fill and border and a default cursor. Keyboard focus is a (3px) ink outline offset (4px).
 
-### Emergency Stop (signature)
-The one loud object. 44px tall, E-STOP Danger fill, white 15px Geist 600 label "Stop all" with a square stop icon and a Space key hint, and a soft red glow. Engaged, it inverts to a white sheet with a 2px danger border, red-ink text "Stopped · hold to release", and no glow. Release requires pressing and holding for one second; a pale red wash fills the button left to right during the hold (this one transition survives reduced motion because it is the feedback).
-
-### Top Bar and Status Sentence
-A white 60px bar with the TANGO mark (logo figures in ink beside the Bricolage wordmark), then one status sentence in graphite whose bold clauses carry a 9px coloured dot while the words stay ink; clauses are separated by middle dots. The Setup/Run/Present switch is a segmented control in a bone well: the checked segment is a white sheet with a slight lift.
-
-### Rail
-A 76px column on bone. Items are 58px tall with a 20px line icon over a 12px label, graphite at rest, a faint ink wash on hover. The active item becomes a white sheet with a slight lift and a red-ink icon. A red 8px flag dot at the top-right marks a section that needs attention. On phones the rail becomes a white bottom tab bar.
-
-### Drawer and Inspector
-White sheets beside the plan. The drawer (440px) has a headline title with a close button and a scrolling body with 24px gutters; long or rare settings fold under hairline-topped disclosure rows with a rotating chevron. The inspector (320px) shows the selected robot: its Bricolage name, a 16px state line, a mono key/value list, two-column action buttons and a hold-to-drive control; without a selection it lists all robots as rows with a status dot, name, detail and mono coordinates.
+Background and border transitions run for (.16s ease) only when reduced motion is not requested. The source has no custom pressed transform.
 
 ### Inputs / Fields
-- **Style:** paper fill, 1px Hair border, 3px corners, 32px tall, 14px Geist; number fields 76px wide in Geist Mono.
-- **Hover:** border warms to #B9B2A4. **Focus:** ink border with a 3px faint ink well, no outline.
-- **Invalid:** red-ink border. Checkboxes use the ink accent.
-- **Field rows:** label left (about 44%) with an optional graphite 12px hint under it, control right; stacked on phones.
+White fields use a grey border, the field radius and visible keyboard outline. Native black-accent range sliders accompany numeric entry, units, endpoint labels where useful, and help text. Numeric values stay editable; automatic or unsupported values are explained rather than replaced with invented measurements. Full settings remain available in native disclosures. Checkboxes use native controls at (18px).
 
-### Scene Marks (signature)
-- **Field:** floor-coloured polygon with a 1px ink edge (dashed when the field is only estimated); GAMA grid in 7% ink hairlines with every fifth line at 16%, mono labels on the edges, ink x/y axis stubs at the GAMA origin.
-- **Boundary tags:** registration crosshairs at each tag, id in Bricolage beside it; dashed and faded when not seen.
-- **Robots:** ink darts on a floor-coloured outline, each with a white name chip (2px, hairline border). Only the selected robot is annotated in Tango red: red body, solid red ring, red-ink chip with white text, and one notation for its next move (a dashed line to a target cross with its GAMA coordinates, or a dashed arrow with speed and heading), labelled in Bricolage red-ink with a floor knock-out. Other robots keep graphite move lines and no labels. The selection is always drawn on top.
-- **Trails:** an optional layer, off by default: graphite 1px dotted polylines at 60%, the selected robot's in red.
-- **Layer bar:** small translucent white toggles; an active layer has an ink border, an inactive one is struck through.
+### Navigation
+Setup steps are direct navigation, with a black current-step capsule and numbered circle. They stay horizontally scrollable on small screens. Contextual tabs use muted text and a (3px) black bottom rule for selection. Robot selectors use bordered buttons and black selected states. These are task controls, not a decorative navigation rail.
 
-### Charts
-Thin, print-like SVG figures in the calibration drawer: ink 1px axes, Hair Soft gridlines, mono 10px ticks, measured points as ink dots (hollow when excluded), the fitted model as a 1.5px Tango red line (dashed when not fitted), residuals as dotted graphite lines, dead zones as a 5% ink band, tolerance as a 7% green band.
+### Live Evidence and Precise Controls
+The selected camera and “View all cameras” control sit above the dominant live image. A small source label identifies the source and simulation state. Below it, the footer separates preview limits from actual processing, and the cadence strip links to recognition/performance. Both camera adjustment and recognition show an applying/settling message, scene coverage and a disclosure of each robot’s fresh update rate and observation age. Coverage states how many enabled robots were observed in the last second; a scene cycle requires a fresh observation of every enabled robot. Phone sources show independently measured receiver FPS before recognition; other sources explicitly say that independently received FPS is unavailable. Recognition adds a paired label/value measurement list for analysis work, recognition, global searches, local decoding and oldest observation age. Empty video uses an explanatory waiting message.
 
-### Alerts, Save Bars, Events and Toasts
-- **Alert bands:** full-width rows under the top bar, Bad Fill or Warn Fill with a hairline base; the bad message is set at 500 weight and names its fix.
-- **Save bar:** an ink band with white text for unapplied changes (Discard, Apply, Apply and save); a quiet white variant for applied-but-unsaved configuration.
-- **Events strip:** a 36px white footer listing recent events in one line, newest in ink, older in graphite, times in mono.
-- **Toasts:** ink sheets (red-ink when bad) bottom-right above the events strip, rising in over 300ms; they replace browser alerts entirely.
+Each adjustment pairs a label with an exact numeric value and its unit, a native range where appropriate, and the effect/trade-off beneath. All-camera mode renders selectable image tiles and a source-specific processed rate. KLT global/local frame-interval controls also show an estimated nominal duration and frequency derived from settled processed throughput. The estimate waits while measurements settle. Tracking failures or the decoding-age limit can cause earlier local checks; an image-gap reset triggers a whole-image search. On small screens this evidence precedes its controls in the same DOM order.
+
+### Live Changes
+Changing settings reveals an explicit live, unsaved status strip with Undo changes and pink Keep settings. Applying changes has its own wording and disables keeping until the request completes. The strip is sticky below the header on desktop and flows naturally on phones. It does not imply that a requested setting has already produced a measured improvement.
+
+The evidence column adds a flat “Before / current” comparison while settings are dirty. The first edit freezes the preceding configuration and measurement snapshot; valid settled values supply the Before column, while stale or unsettled values say “Not yet measured”. Current processed rate and analysis work update after settling. A native disclosure lists each exact old and current setting. Keep clears the baseline after saving; Undo restores the changed values and clears the comparison. The view states that these observations are not a controlled trial.
+
+The comparison is separated by a fine top rule, with (20px) top margin and (16px) top padding. It reuses the compact trial-table treatment and a small subsection title, without a new card or shadow. Exact changed-value text wraps rather than widening the evidence column.
+
+### Recorded Trials and Status
+Motion trials sit in the recognition workspace with tag selection, action, speed and duration, visible start/stop recording actions, a compact results table and a previous-trials disclosure. History lists the protocol/settings context and a report download. Tables preserve readable numeric columns through horizontal overflow when needed. Simulation and missing evidence use explicit words rather than a fabricated chart or benchmark.
+
+### Notices / Messages
+Neutral connection notices and tinted stop/live-change bands span the page width. Status rows pair a descriptive label with a state word, including green, warning or danger where meaningful. Transient messages appear bottom-centred, ink with white text; errors use the darker source error fill. A short (.18s ease-out) entrance is enabled only without reduced-motion preference.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep Tango red (#E63329 / #BF2A20) on the selected robot, the active item and the attention flag; one selection at a time.
-- **Do** carry state by weight, dash and mark shape first: dashed for lost, missing or estimated; hollow for warning; square for bad; half opacity for disabled.
-- **Do** annotate only the selected robot on the plan; every other robot gets its name chip and nothing more.
-- **Do** mark boundary tags with registration crosshairs and show when one is not seen.
-- **Do** draw with 1px hairlines and 3px corners; reserve shadows for the mode switch, active rail item, E-STOP at rest, the video inset and toasts.
-- **Do** set coordinates, measured values, times and logs in Geist Mono with tabular figures.
-- **Do** show problems as non-blocking alert bands or toasts that name the fix; keep stopping everything one action away.
-- **Do** signal the TANGO link through the logo figures and the shared red only.
+- Do preserve the exact supplied black-and-white TANGO logo and the Eloi Landes credit.
+- Do use pink for primary continuation and keeping live settings, with black text.
+- Do pair adjustable continuous values with numeric entry, units and explanatory trade-offs.
+- Do keep the relevant image and observed results adjacent to controls on wide screens and before them on narrow screens.
+- Do expose keyboard focus with the implemented black outline and preserve reduced-motion behaviour.
+- Do label simulated evidence, unavailable measurements and live unsaved changes explicitly.
 
 ### Don't:
-- **Don't** use E-STOP Danger (#B3261E) for anything but the emergency stop.
-- **Don't** paint a whole row, step or panel in a status colour; colour the mark, not the line.
-- **Don't** annotate, ring or colour unselected robots, or turn trails on by default.
-- **Don't** give drawer or inspector panels their own shadows, rounded corners or card frames.
-- **Don't** set UI text or controls in Bricolage Grotesque, or prose in Geist Mono.
-- **Don't** reproduce the TANGO site's full token set or layout; borrow the logo and the red, not the site.
-- **Don't** use a dark fleet-map dashboard or a tab per subsystem; tasks open beside the plan.
-- **Don't** use browser `alert()`; it freezes the page while robots move.
+- Don't restore the rejected beige palette, decorative rails, textures or hatching.
+- Don't describe the pink accent or the replaced red accent as an official TANGO brand colour.
+- Don't substitute decorative imagery for the live video or hide precise values behind coarse presets.
+- Don't turn ordinary work sections into shadowed cards or remove status wording in favour of colour alone.
+
+## Guided project workspace
+
+The project chooser is the start screen. An opened project centres its live field plan, with the next observable setup action alongside it and expandable contextual settings below. Setup connects sources before tag reading, field assignment and camera placement. Compact goal headings occupy the evidence column on desktop so the controls can begin higher. Reading checks are measured per tag; placement checks require the four assigned corner IDs in the selected camera. An animated present-and-hold cue respects reduced motion. Detailed settings and recorded robustness trials remain accessible.

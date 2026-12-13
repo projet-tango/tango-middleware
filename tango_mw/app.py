@@ -25,8 +25,11 @@ from .control.manager import ControlManager
 from .control.registry import ControllerRegistry
 from .frames import LogicalFrame, apply_h
 from .rosdiscovery import RosDiscovery, effective_config
+from .projects import ProjectStore
+from .vision.performance import CameraPerformance, ScenePerformance
+from .vision.trials import VisionTrials
 from .vision.camera import FrameSource, OpenCVSource, apply_crop, postprocess
-from .vision.detector import TagDetector
+from .vision.pipeline import VisionPipeline
 from .vision.mobile import MobileHub, MobileSource, new_pairing_code
 from .vision.quality import SetupChecks
 from .vision.fusion import FusionInfo, View, fuse
@@ -70,7 +73,8 @@ class CameraUnit:
         self.name = cam_cfg.name
         self.cfg = cam_cfg
         self.tracker = Tracker(app_cfg.world, cam_cfg, app_cfg.robots)
-        self.detector = TagDetector(app_cfg.detector)
+        self.detector = VisionPipeline(app_cfg.detector, [r.tag_id for r in app_cfg.robots],
+                                       [t.id for t in app_cfg.world.tags])
         self.checks = SetupChecks()
         self.source: Optional[FrameSource] = None
         self.error: Optional[str] = None
@@ -82,6 +86,7 @@ class CameraUnit:
         self.frame_seq = 0
         self.fps = 0.0
         self.last_frame_time = 0.0
+        self.performance = CameraPerformance()
         self.running = False
         self.thread: Optional[threading.Thread] = None
 
@@ -100,6 +105,9 @@ class App:
         self.cfg = cfg
         self.config_path = Path(config_path) if config_path else None
         self.base_dir = Path(base_dir or (self.config_path.parent.parent if self.config_path else Path.cwd()))
+        self.projects = ProjectStore(self._data_dir() / "projects")
+        self.performance = ScenePerformance([r.name for r in cfg.robots if r.enabled])
+        self.trials = VisionTrials(self, self._data_dir() / "vision-trials")
         self.logs = LogBuffer()
         logging.getLogger().addHandler(self.logs)
         self.started_at = time.time()
@@ -128,7 +136,7 @@ class App:
         self._history_t = 0.0
         self._fuse_lock = threading.Lock()
         self._sync_units(cfg)
-        self.last_request_time = 0.0
+        self.last_bus_request_time = 0.0
         self._running = False
         self._threads = []
         self._dirty = False  # config changed but not saved
@@ -201,6 +209,7 @@ class App:
         log.info("Middleware started (bus: %s, camera(s): %s)", self.bus.kind, ", ".join(self.units))
 
     def stop(self) -> None:
+        self.trials.cancel("middleware stopped")
         # send a last stop to every robot
         self.manager.set_estop(True)
         snap = self.snapshot
@@ -224,7 +233,7 @@ class App:
     def _start_bus(self) -> None:
         try:
             bus = make_bus(self.eff)
-            bus.on_request = self.handle_request
+            bus.on_request = self._handle_bus_request
             bus.on_estop = self.manager.set_estop
             bus.start()
             self.bus, self.bus_error = bus, None
@@ -232,7 +241,7 @@ class App:
             log.error("Bus ROS indisponible: %s — repli loopback", exc)
             self.bus_error = str(exc)
             self.bus = LoopbackBus(self.eff)
-            self.bus.on_request = self.handle_request
+            self.bus.on_request = self._handle_bus_request
             self.bus.on_estop = self.manager.set_estop
 
     # ================================================================== vision
@@ -306,6 +315,7 @@ class App:
                 time.sleep(0.02)
                 continue
             failures = 0
+            work_start = time.perf_counter()
             frame = postprocess(frame, cam)
             full_size = (frame.shape[1], frame.shape[0])
             frame, off = apply_crop(frame, cam.crop)
@@ -314,7 +324,7 @@ class App:
             if dt > 0:
                 u.fps = 0.9 * u.fps + 0.1 / dt if u.fps else 1.0 / dt
             try:
-                local = det.detect(frame)
+                local = det.detect(frame, stamp, context=(id(src), full_size, off, cam.rotate, cam.flip))
                 # back to full-image pixels: the homography and the camera pose ignore the crop
                 dets = [dataclasses.replace(d, corners=d.corners + off) for d in local] if off != (0, 0) else local
                 snap = u.tracker.process(dets, stamp, full_size, u.fps)
@@ -335,13 +345,20 @@ class App:
             self._fuse()
             stats = src.phone_stats() if hasattr(src, "phone_stats") else None
             u.checks.update(frame, local, snap, self.cfg, u.fps, stats, camera=cam,
-                            single_camera=len(self.units) == 1, measured_heights=self.tag_heights_measured())
+                            single_camera=len(self.units) == 1, measured_heights=self.tag_heights_measured(),
+                            world_sample=det.world_sample)
+            engine = det.engines[det.cfg.mode]
+            u.performance.add((time.perf_counter() - work_start) * 1000,
+                              det.cfg.mode == "detection" or engine.global_search, engine.local_attempts,
+                              corners=(d.id for d in local if d.source != "klt") if det.world_sample else None)
+            self.trials.sample(u.name, det.last_frame, snap)
 
     def _fuse(self) -> None:
         """Rebuild the shared snapshot from every camera."""
         units = list(self.units.values())
         if len(units) == 1:
             self.snapshot = units[0].snapshot
+            self.performance.add(self.snapshot)
             return
         with self._fuse_lock:
             snap, info = fuse([View(u.name, u.snapshot) for u in units], units[0].name, time.time())
@@ -354,6 +371,7 @@ class App:
                 u.tracker.height_override = heights
             self.fusion = info
             self.snapshot = snap
+            self.performance.add(snap)
 
     def tag_heights_measured(self) -> Dict[str, float]:
         """Tag heights measured by triangulation (median), for robots seen by several cameras."""
@@ -422,6 +440,11 @@ class App:
                                         math.atan2(math.sin(rh - th), math.cos(rh - th)))
         return out
 
+    def _handle_bus_request(self, robot: str, fields: Dict[str, Any], source: str) -> bool:
+        # Web commands also use handle_request, but only bus traffic indicates a live simulation.
+        self.last_bus_request_time = time.time()
+        return self.handle_request(robot, fields, source)
+
     def handle_request(self, robot: str, fields: Dict[str, Any], source: str = "") -> bool:
         """Entry point for GAMA (and UI) requests."""
         try:
@@ -438,10 +461,7 @@ class App:
                 extra = {k: v for k, v in fields.items() if k not in ("robot", "linear", "angular", "stop", "frame")}
                 req = Request(speed=float(fields.get("linear", 0.0)), heading=obs.theta if obs else 0.0,
                               turn_rate=float(fields.get("angular", 0.0)), stamp=now, stop=stop, extra=extra)
-                ok = self.manager.set_request(robot, req, source)
-                if ok:
-                    self.last_request_time = now
-                return ok
+                return self.manager.set_request(robot, req, source)
             speed = float(fields.get("speed", 0.0))
             heading = fields.get("heading")
             prev = self.manager.robots.get(robot)
@@ -461,9 +481,7 @@ class App:
                 heading_phys = float(heading)
             extra = {k: v for k, v in fields.items() if k not in ("robot", "speed", "heading", "stop", "frame")}
             ok = self.manager.set_request(robot, Request(speed=speed, heading=heading_phys, stamp=now, stop=stop, extra=extra), source)
-            if ok:
-                self.last_request_time = now
-            else:
+            if not ok:
                 log.debug("request for an unknown robot: %s", robot)
             return ok
         except Exception as exc:
@@ -588,6 +606,8 @@ class App:
             "visible": o.visible,
             "ever_seen": o.ever_seen,
             "age": (now - o.last_seen) if o.ever_seen else None,
+            "observation_source": o.observation_source if o.visible else None,
+            "decode_age": o.decode_age + max(0.0, now - o.last_seen) if o.ever_seen else None,
             "x": o.x, "y": o.y, "theta": o.theta,
             "vx": o.vx, "vy": o.vy, "omega": o.omega, "speed": o.speed,
             "logical": self.logical.pose_to_logical(o.x, o.y, o.theta, o.vx, o.vy),
@@ -681,7 +701,14 @@ class App:
                 "world_tags_visible": snap.world_tags_visible,
                 "camera": snap.camera.as_dict() if snap.camera else None,
                 "robots_visible": [n for n, o in snap.robots.items() if o.visible],
+                "tags_visible": sorted({d.id for d in snap.detections}),
                 "image_size": list(snap.image_size), "info": u.source.info() if u.source else {},
+                "vision": u.detector.report,
+                "detector_backend": u.detector.backend,
+                "processed_size": [u.frame.shape[1], u.frame.shape[0]] if u.frame is not None else None,
+                "checks": u.checks.result,
+                "performance": u.performance.describe(),
+                "corner_reads": u.performance.describe_corners(t.id for t in self.cfg.world.tags),
             })
         return out
 
@@ -969,6 +996,13 @@ class App:
 
     def apply_config(self, new: AppConfig) -> None:
         old = self.cfg
+        vision_changed = (old.camera != new.camera or old.cameras != new.cameras or old.detector != new.detector
+                          or old.world != new.world or old.robots != new.robots)
+        if vision_changed:
+            self.trials.cancel("camera, recognition or installation settings changed")
+            self.performance.reset([r.name for r in new.robots if r.enabled])
+            for unit in self.units.values():
+                unit.performance.reset()
         self._ensure_pairing_code(new, persist=False)
         self.cfg = new
         self._auto = {k: v for k, v in self._auto.items() if new.robot(k) is not None}
@@ -983,8 +1017,12 @@ class App:
                             u.close_source()
             self._sync_units(new)
             for u in self.units.values():
-                if old.detector != new.detector:
-                    u.detector = TagDetector(new.detector)
+                if (old.detector != new.detector
+                        or {r.tag_id for r in old.robots} != {r.tag_id for r in new.robots}
+                        or {t.id for t in old.world.tags} != {t.id for t in new.world.tags}):
+                    u.detector = VisionPipeline(new.detector, [r.tag_id for r in new.robots],
+                                               [t.id for t in new.world.tags])
+                    u.checks.reset()
                 if old.world != new.world:
                     u.tracker.set_world(new.world, u.cfg)
                 u.tracker.set_robots(new.robots)
@@ -1024,6 +1062,7 @@ class App:
     def save(self, path: Optional[Path] = None) -> Path:
         path = Path(path or self.config_path or (self.base_dir / "config" / "config.yaml"))
         save_config(self.cfg, path)
+        self.projects.save_active(self.cfg)
         self.config_path = path
         self._dirty = False
         log.info("Configuration saved to %s", path)
@@ -1099,11 +1138,13 @@ class App:
             "ros_domain_id": self.cfg.ros.domain_id if self.cfg.ros.domain_id is not None else int(os.environ.get("ROS_DOMAIN_ID") or 0),
             "gama": {
                 "publishers_on_requests": self.bus.requests_publishers(),
-                "last_request_age": (time.time() - self.last_request_time) if self.last_request_time else None,
+                "last_request_age": (time.time() - self.last_bus_request_time) if self.last_bus_request_time else None,
             },
             "bus": {"kind": self.bus.kind, "errors": dict(self.bus.errors), "error": self.bus_error},
             "camera": {"error": self.camera_problem(), "info": info, "source": self.cfg.camera.source},
             "cameras": self.cameras_status(),
+            "performance": self.performance.describe(),
+            "project_id": self.projects.active_id,
             "fusion": {n: {"cameras": f.cameras, "method": f.method, "tag_height_measured": heights.get(n)}
                        for n, f in self.fusion.items()},
             "mobile": self.mobile.describe() if self.mobile else None,

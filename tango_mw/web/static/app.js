@@ -68,7 +68,7 @@ function labelFor(key, s) { return h("label", { title: key }, pretty(key), s.des
 // Fields shown by default; everything else is folded under "Advanced settings".
 const BASIC = {
   camera: ["source", "width", "height", "fps", "rotate", "flip"],
-  detector: ["family"],
+  detector: ["mode", "compare", "family"],
   world: ["tags", "homography_mode"],
   logical: ["width", "height", "origin", "heading_unit"],
   ros: ["bus", "domain_id", "namespace"],
@@ -94,7 +94,8 @@ function inputFor(s, obj, key, nullable) {
   const v = obj[key];
   if (s.enum) {
     const sel = h("select", {}, nullable ? h("option", { value: "__null" }, "—") : null,
-      s.enum.map(e => h("option", { value: JSON.stringify(e), selected: JSON.stringify(e) === JSON.stringify(v) }, String(e))));
+      s.enum.map(e => h("option", { value: JSON.stringify(e), selected: JSON.stringify(e) === JSON.stringify(v) },
+        key === "mode" && s.enum.includes("klt") ? (e === "klt" ? "KLT + periodic detection" : "Detection every frame") : String(e))));
     if (v === null && nullable) sel.value = "__null";
     sel.addEventListener("change", () => { obj[key] = sel.value === "__null" ? null : JSON.parse(sel.value); markDirty(); });
     return sel;
@@ -180,6 +181,10 @@ function buildForm(s, obj, opts = {}) {
 function renderSection(id, section, opts = {}) {
   const el = $(id); el.innerHTML = "";
   el.append(buildForm(schema.properties[section], draft[section], { basic: BASIC[section], ...opts }));
+  if (section === "detector") el.querySelectorAll(".field").forEach((field, i) => {
+    const label = field.querySelector("label"), input = field.querySelector("input, select, textarea");
+    if (label && input) { input.id = `vision-setting-${i}`; label.htmlFor = input.id; }
+  });
 }
 
 // ---------------------------------------------------------------- config loading
@@ -330,6 +335,7 @@ function updateRobotLive() {
 function renderStatus() {
   const s = status; if (!s) return;
   renderChecks();
+  renderVisionStats();
   $("#unsaved").classList.toggle("hidden", !s.config_dirty || dirty);
   $("#cfgpath").textContent = s.config_path ? "File: " + s.config_path : "No configuration file yet (it will be config/config.yaml)";
   updateRobotLive();
@@ -1223,6 +1229,45 @@ function updateTagLinks() {
 ["#tagsize", "#rtagsize", "#tagids"].forEach(id => $(id).addEventListener("input", updateTagLinks));
 
 // ---------------------------------------------------------------- setup checks
+let visionKey = "";
+$("#vision-export").addEventListener("click", () => {
+  window.location.assign("/api/vision/measurements");
+});
+function renderVisionStats() {
+  const box = $("#vision-stats"); if (!box || !status) return;
+  const cameras = status.cameras || [];
+  $("#vision-export").disabled = !cameras.some(c => Object.keys(c.vision?.pipelines || {}).length);
+  const key = JSON.stringify(cameras.map(c => [c.name, c.vision]));
+  if (key === visionKey) return;
+  visionKey = key; box.replaceChildren();
+  box.append(h("p", { class: "note" }, "Apply the settings to switch modes. Compare runs both on the same images; only the selected mode supplies robot positions. It adds CPU load and can lower the camera processing rate."));
+  for (const cam of cameras) {
+    const v = cam.vision; if (!v) continue;
+    const modes = Object.entries(v.pipelines).filter(([, s]) => s);
+    box.append(h("h4", {}, cam.name + " · " + (v.mode === "klt" ? "KLT selected" : "Detection selected")));
+    if (!modes.length) { box.append(h("p", { class: "note" }, "Waiting for frames…")); continue; }
+    const frames = modes[0][1].frames;
+    box.append(h("p", { class: "note" }, `Last ${frames} processed frames (up to 300). Times cover detection/tracking only, excluding diagnostics, camera decoding and rendering.`));
+    const timing = h("table", {}, h("caption", {}, "Processing cost"), h("tr", {},
+      ["Mode", "Mean ms", "P95 ms", "Global", "Local"].map(x => h("th", { scope: "col" }, x))));
+    for (const [mode, s] of modes) timing.append(h("tr", {}, h("th", { scope: "row" }, mode === "klt" ? "KLT" : "Detection"),
+      [fmt(s.mean_ms, 2), fmt(s.p95_ms, 2), s.global_searches, s.local_searches].map(x => h("td", { class: "coords" }, x))));
+    box.append(h("div", { class: "tablewrap" }, timing));
+    const continuity = h("table", {}, h("caption", {}, "Robot continuity"), h("tr", {},
+      ["Robot / mode", "Seen", "Losses", "Residual px / °"].map(x => h("th", { scope: "col" }, x))));
+    for (const [mode, s] of modes) for (const [tid, r] of Object.entries(s.robots)) {
+      const robot = serverCfg?.robots.find(r => String(r.tag_id) === tid);
+      continuity.append(h("tr", {}, h("th", { scope: "row" }, `${robot?.name || "#" + tid} / ${mode === "klt" ? "KLT" : "detection"}`),
+        h("td", { class: "coords" }, `${fmt(r.coverage * 100, 1)}%`), h("td", { class: "coords" }, r.losses),
+        h("td", { class: "coords", title: `${r.residual_samples} samples` }, `${fmt(r.motion_residual_px, 2)} / ${fmt(r.heading_residual_deg, 2)}`)));
+    }
+    box.append(h("div", { class: "tablewrap" }, continuity),
+      h("p", { class: "note" }, "Seen includes accepted KLT measurements. Losses count visible-to-missing transitions. Residual measures departure from constant image velocity; turns and acceleration also increase it. Lower residual alone does not prove better accuracy."));
+    for (const [tid, r] of Object.entries(v.agreement)) box.append(h("p", { class: "note" },
+      `#${tid}: ${r.both} shared observations; mean difference ${fmt(r.center_px, 2)} px / ${fmt(r.heading_deg, 2)}°. Detection only: ${r.detection_only}; KLT only: ${r.klt_only}.`));
+  }
+}
+
 let checksKey = "";
 function renderChecks() {
   const r = status && status.checks; if (!r) return;
@@ -1760,6 +1805,8 @@ function renderInspector() {
   row("Heading", o.ever_seen ? fmtH(o.logical.heading) : "–");
   row("Speed", o.ever_seen ? `${(o.logical.speed || 0).toFixed(1)} u/s` : "–");
   row("Tag", rc && rc.tag_id >= 0 ? String(rc.tag_id) : "not assigned", rc && rc.tag_id >= 0 ? "" : "warn");
+  if (o.visible && o.observation_source) row("Vision", ({decoded: "ID decoded", local: "ID decoded locally", klt: "KLT tracking", fused: "Several cameras"})[o.observation_source] || o.observation_source);
+  if (o.visible && o.decode_age != null) row("ID checked", `${fmt(o.decode_age, 2)} s ago`);
   // with several cameras: which ones see it, and the tag height triangulation measured
   const fu = (status.cameras || []).length > 1 && status.fusion ? status.fusion[n] : null;
   if (fu) {

@@ -305,6 +305,8 @@ details.advanced > summary, details:not(.fold) > summary { cursor: pointer; colo
 fieldset { border: 1px solid var(--hair-soft); border-radius: 3px; margin: 8px 0; padding: 6px 10px 10px; }
 legend { font-size: 13px; color: var(--graphite); padding: 0 4px; }
 .tablewrap { overflow-x: auto; margin: 6px 0; }
+#vision-stats td.coords { font: 12px var(--mono); font-variant-numeric: tabular-nums; }
+#vision-stats caption { text-align: left; margin: 12px 0 6px; font-weight: 500; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th { text-align: left; font-weight: 500; color: var(--graphite); padding: 6px 8px; border-bottom: 1px solid var(--hair); white-space: nowrap; }
 td { padding: 6px 8px; border-bottom: 1px solid var(--hair-soft); vertical-align: top; }

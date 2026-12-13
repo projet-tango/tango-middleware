@@ -15,11 +15,12 @@ from pydantic import ValidationError
 from .. import deploy, tagsheet
 from ..app import App
 from ..bus.base import topic_map
-from ..config import AppConfig
+from ..config import AppConfig, RobotConfig
 from ..control.calibration import DEFAULT_OPTIONS, PROCEDURES
 from ..vision.camera import probe_cameras
 from ..vision.detector import render_tag
 from ..vision.mobile import qr_png
+from ..vision.trials import TrialOptions
 
 STATIC = Path(__file__).parent / "static"
 
@@ -35,16 +36,23 @@ def create_web_app(app: App) -> FastAPI:
     api = FastAPI(title="Tango middleware", docs_url="/api/docs")
     api.mount("/static", StaticFiles(directory=STATIC), name="static")
 
-    @api.get("/")
-    def index():
+    def render_ui(filename):
         # each script and style sheet carries its modification time, so a browser never runs an old one
         # next to a newer middleware
         import re as _re
 
-        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        html = (STATIC / filename).read_text(encoding="utf-8")
         stamp = lambda m: f'{m.group(1)}/static/{m.group(2)}?v={int((STATIC / m.group(2)).stat().st_mtime)}"'
         html = _re.sub(r'((?:src|href)=")/static/([\w.-]+\.(?:js|css))"', stamp, html)
         return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+    @api.get("/")
+    def index():
+        return render_ui("workspace.html")
+
+    @api.get("/tools")
+    def full_controls():
+        return render_ui("tools.html")
 
     # ------------------------------------------------------------------ status
     @api.get("/api/status")
@@ -55,6 +63,42 @@ def create_web_app(app: App) -> FastAPI:
     def setup_checks():
         """Lighting / image quality checks (ok, warn, bad, unknown) with advice."""
         return app.checks.result
+
+    @api.get("/api/vision/measurements")
+    def vision_measurements():
+        """Download the current per-camera comparison windows and the settings used to produce them."""
+        cameras = [{k: c[k] for k in ("name", "source", "image_size", "fps", "vision")}
+                   for c in app.cameras_status()]
+        return JSONResponse({"stamp": time.time(), "cameras": cameras,
+                             "robots": {str(r.tag_id): r.name for r in app.cfg.robots if r.tag_id >= 0}},
+                            headers={"Content-Disposition": 'attachment; filename="tango-vision-comparison.json"',
+                                     "Cache-Control": "no-store"})
+
+    @api.get("/api/vision/trials")
+    def trials_list():
+        return {"current": app.trials.status(), "trials": app.trials.list()}
+
+    @api.post("/api/vision/trials")
+    def trials_start(data: Dict[str, Any] = Body(...)):
+        try:
+            return app.trials.start(TrialOptions.model_validate(data))
+        except ValueError as exc:
+            _bad(exc, 409)
+
+    @api.delete("/api/vision/trials/current")
+    def trials_cancel():
+        app.trials.cancel()
+        return {"ok": True}
+
+    @api.get("/api/vision/trials/{trial_id}")
+    def trials_export(trial_id: str):
+        try:
+            return JSONResponse(app.trials.get(trial_id), headers={
+                "Content-Disposition": 'attachment; filename="tango-vision-trial.json"'})
+        except FileNotFoundError:
+            raise HTTPException(404, "trial not found")
+        except ValueError as exc:
+            _bad(exc)
 
     @api.get("/api/logs")
     def logs(after: int = 0):
@@ -74,6 +118,88 @@ def create_web_app(app: App) -> FastAPI:
     def get_schema():
         return AppConfig.model_json_schema()
 
+    @api.get("/api/projects")
+    def projects_list():
+        return {"active_id": app.projects.active_id, "projects": app.projects.list()}
+
+    @api.post("/api/projects")
+    def projects_create(data: Dict[str, Any] = Body(...)):
+        try:
+            cfg = app.cfg.model_copy(deep=True)
+            if data.get("empty"):
+                cfg.robots = []
+            if "config" in data:
+                cfg = AppConfig.model_validate(data["config"])
+            project = app.projects.create(data.get("name", ""), cfg)
+            if cfg != app.cfg:
+                app.manager.set_estop(True)
+                app.cancel_sequence()
+                for name in list(app.manager.robots):
+                    app.handle_request(name, {"stop": True}, "project")
+                app.manager.step(time.time(), app.snapshot)
+                app.apply_config(cfg)
+            app.save()
+            return project
+        except (ValueError, OSError) as exc:
+            _bad(exc)
+
+    @api.get("/api/projects/{project_id}")
+    def projects_get(project_id: str):
+        try:
+            return app.projects.get(project_id)
+        except FileNotFoundError:
+            raise HTTPException(404, "project not found")
+        except (ValueError, KeyError) as exc:
+            _bad(exc)
+
+    @api.patch("/api/projects/{project_id}")
+    def projects_update(project_id: str, data: Dict[str, Any] = Body(...)):
+        try:
+            return app.projects.update(project_id, data)
+        except FileNotFoundError:
+            raise HTTPException(404, "project not found")
+        except (ValueError, KeyError) as exc:
+            _bad(exc)
+
+    @api.post("/api/projects/{project_id}/load")
+    def projects_load(project_id: str):
+        try:
+            project = app.projects.get(project_id)
+            cfg = AppConfig.model_validate(project["config"])
+            app.trials.cancel("another project loaded")
+            app.manager.set_estop(True)
+            app.cancel_sequence()
+            for name in list(app.manager.robots):
+                app.handle_request(name, {"stop": True}, "project")
+            app.manager.step(time.time(), app.snapshot)
+            app.apply_config(cfg)
+            app.projects.select(project_id)
+            app.save()
+            return {"project": project, "stopped": True}
+        except FileNotFoundError:
+            raise HTTPException(404, "project not found")
+        except (ValueError, KeyError, OSError) as exc:
+            _bad(exc)
+
+    @api.get("/api/projects/{project_id}/export")
+    def projects_export(project_id: str):
+        project = projects_get(project_id)
+        return JSONResponse(project, headers={"Content-Disposition": 'attachment; filename="tango-project.json"'})
+
+    @api.post("/api/robots")
+    def robots_add(data: Dict[str, Any] = Body(...)):
+        try:
+            cfg = app.cfg.model_dump(mode="json")
+            robot = RobotConfig.model_validate(data)
+            if robot.tag_id in {t.id for t in app.cfg.world.tags}:
+                raise ValueError("this tag ID is already used by the field; choose a separate robot tag")
+            cfg["robots"].append(robot.model_dump(mode="json"))
+            app.apply_config(AppConfig.model_validate(cfg))
+            app.save()
+            return robot.model_dump(mode="json")
+        except ValueError as exc:
+            _bad(exc)
+
     @api.put("/api/config")
     def put_config(data: Dict[str, Any] = Body(...), save: bool = False):
         try:
@@ -84,6 +210,30 @@ def create_web_app(app: App) -> FastAPI:
         if save:
             app.save()
         return {"ok": True, "saved": save}
+
+    @api.patch("/api/config/values")
+    def patch_values(data: Dict[str, Any] = Body(...)):
+        """Apply just the edited fields, preserving measurements saved by background procedures."""
+        cur = app.cfg.model_dump(mode="json")
+        try:
+            changes = data["changes"]
+            if not isinstance(changes, list) or not 1 <= len(changes) <= 300:
+                raise ValueError("supply 1–300 field changes")
+            for change in changes:
+                path = change["path"]
+                if not isinstance(path, list) or not path or len(path) > 12:
+                    raise ValueError("invalid setting path")
+                target = cur
+                for key in path[:-1]:
+                    target = target[int(key)] if isinstance(target, list) else target[key]
+                key = int(path[-1]) if isinstance(target, list) else path[-1]
+                if isinstance(target, dict) and key not in target:
+                    raise ValueError("unknown setting")
+                target[key] = change["value"]
+            app.apply_config(AppConfig.model_validate(cur))
+            return {"config": app.cfg.model_dump(mode="json")}
+        except (ValueError, KeyError, TypeError, IndexError) as exc:
+            _bad(exc)
 
     @api.patch("/api/config/{section}")
     def patch_section(section: str, data: Any = Body(...), save: bool = False):
@@ -165,7 +315,8 @@ def create_web_app(app: App) -> FastAPI:
         except ValidationError as exc:
             _bad(exc)
         app.apply_config(cfg)
-        app.save()
+        if data.get("save", True):
+            app.save()
         return {"ok": True, "crop": target["crop"]}
 
     @api.get("/api/cameras")
@@ -347,14 +498,14 @@ def create_web_app(app: App) -> FastAPI:
 
     # ------------------------------------------------------------------ deployment
     @api.get("/api/setup/scan")
-    def setup_scan(duration: float = Query(1.0, ge=0.1, le=10.0)):
-        return deploy.scan_tags(app, duration)
+    def setup_scan(duration: float = Query(1.0, ge=0.1, le=10.0), camera: Optional[str] = None):
+        return deploy.scan_tags(app, duration, _camera(camera))
 
     @api.post("/api/setup/propose_world")
     def setup_propose_world(data: Dict[str, Any] = Body(...)):
         """Corner tags -> world corners. Width/height (m, centre to centre) are optional: when left
         out they are estimated from the printed tag size (world.tag_size), no measuring needed."""
-        scan = deploy.scan_tags(app, float(data.get("duration", 1.0)))
+        scan = deploy.scan_tags(app, min(10.0, max(0.1, float(data.get("duration", 1.0)))), _camera(data.get("camera")))
         rot, mirror, ids = int(data.get("rotation", 0)), bool(data.get("mirror", False)), data.get("ids")
         estimated = None
         try:

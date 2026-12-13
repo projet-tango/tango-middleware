@@ -118,7 +118,9 @@ class ControllerRegistry:
             spec = importlib.util.spec_from_file_location(mod_name, path)
             module = importlib.util.module_from_spec(spec)
             sys.modules[mod_name] = module
-            spec.loader.exec_module(module)
+            # Live edits can keep the same size and timestamp second. Bypass
+            # timestamp-based .pyc reuse so the editor always loads this source.
+            exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
             classes = _controller_classes(module)
             if not classes:
                 raise RuntimeError("no Controller subclass with a `name` attribute found")

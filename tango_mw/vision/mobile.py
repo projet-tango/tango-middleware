@@ -615,7 +615,9 @@ class MobileSource(FrameSource):
     def info(self) -> dict:
         c = self.hub.client_of(self.slot)
         d = {"backend": "mobile", "width": c.width if c else 0, "height": c.height if c else 0,
-             "fps": c.fps if c else 0.0}
+             "fps": c.fps if c else 0.0,
+             # Measured by the websocket receiver, independently of source.read/recognition.
+             "received_fps": c.fps if c and c.frames > 1 and time.time() - c.last_frame <= 1 else None}
         if c:
             d["device"] = c.name
         return d

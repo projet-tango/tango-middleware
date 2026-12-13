@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TANGO · Your installation</title>
+<link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/workspace.css"><script src="/static/workspace.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#workspace">Skip to this step</a>
+<header class="app-header">
+  <a class="brand" href="#project" aria-label="TANGO projects"><img src="/static/tango-logo.svg" alt="" width="44" height="44"><span>TANGO</span></a>
+  <button class="project-switch" id="project-switch">Current installation</button>
+  <div class="header-actions"><a href="/tools" target="_blank" rel="noopener">Full controls</a><div class="stop-controls"><button id="stop-all" class="stop" aria-pressed="false">Stop all robots</button><button id="release-stop" hidden>Release</button></div></div>
+</header>
+<nav class="steps" id="steps" aria-label="Installation steps"></nav>
+<div id="connection" class="connection" role="status" hidden></div>
+<div id="guide-actions" class="guide-actions" hidden aria-label="Live settings"><span id="change-status"></span><div class="save-actions"><button id="undo-settings">Undo</button><button id="keep-settings">Save</button></div></div>
+<main id="workspace" tabindex="-1"><div class="loading"><h1>Connecting to your installation…</h1><p>The camera, robots and saved projects will appear here.</p><button id="retry">Try again</button></div></main>
+<div id="message" class="message" role="status" aria-live="polite" hidden></div>
+<footer class="app-footer"><span>TANGO · Tangible Interface through GAMA Orchestration</span><span>Logo by Eloi Landes · <a href="/api/docs" target="_blank" rel="noopener">API</a></span></footer>
+</body></html>

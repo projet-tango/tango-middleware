@@ -45,6 +45,8 @@ class RobotObservation:
     floor_x: float = 0.0  # tag centre projected on the floor as if the tag were on it (no parallax correction)
     floor_y: float = 0.0
     px: float = 0.0       # tag side in pixels at the last detection (how precisely it is seen)
+    observation_source: str = "decoded"  # decoded | local | klt
+    decode_age: float = 0.0
 
     @property
     def speed(self) -> float:
@@ -337,6 +339,7 @@ class Tracker:
                 obs.image_center = (float(d.center[0]), float(d.center[1]))
                 obs.floor_x, obs.floor_y = floor
                 obs.px = float(np.mean(np.linalg.norm(np.roll(d.corners, -1, 0) - d.corners, axis=1)))
+                obs.observation_source, obs.decode_age = d.source, d.decode_age
 
             known = world_ids | {o.tag_id for o in self._robots.values()}
             return WorldSnapshot(

@@ -126,6 +126,8 @@ def fuse(views: List[View], main: str, now: float) -> Tuple[WorldSnapshot, Dict[
         o.vy = float(sum(wi * c[2].vy for wi, c in zip(w, cands)))
         o.omega = float(sum(wi * c[2].omega for wi, c in zip(w, cands)))
         o.last_seen = t_ref
+        o.observation_source = "fused"
+        o.decode_age = max(c[2].decode_age + max(0.0, t_ref - c[2].last_seen) for c in cands)
         o.visible = True
         out.robots[name] = o
         infos[name] = info

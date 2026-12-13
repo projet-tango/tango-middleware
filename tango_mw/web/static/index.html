@@ -169,6 +169,10 @@
         <div class="row"><select class="camsel" title="Camera shown" aria-label="Camera shown"></select></div>
         <h3>Image quality</h3>
         <div class="tablewrap"><table class="checks" data-checks></table></div>
+        <h3>Robot tracking</h3>
+        <div id="form-detector"></div>
+        <div id="vision-stats"></div>
+        <button id="vision-export" class="ghost" disabled>Export measurements (JSON)</button>
         <h3>Framing</h3>
         <div id="framing"></div>
         <h3>Phone as camera</h3>
@@ -183,7 +187,6 @@
         <h3>Simulation</h3>
         <p class="note">To try the middleware without hardware: a simulated camera films a virtual table, with simulated robots that obey the commands. Turn it off before a demo.</p>
         <label class="row"><input type="checkbox" id="simtoggle"> Simulated camera and robots</label>
-        <details class="fold"><summary>Tag detection</summary><div id="form-detector"></div></details>
       </section>
 
       <!-- ===================================================== expert -->

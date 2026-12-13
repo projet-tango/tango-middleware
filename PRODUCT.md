@@ -74,9 +74,18 @@ same way.
   - **the logo** (binding): `tango-projet.github.io/assets/Logo-TANGO.svg`, `logo-tango-lead.svg`,
     `logo-tango-figures.svg`, `logo-tango-figures-light.svg`, `logo-tango-square.svg`,
     `logo-tango-square-inverted.svg` (logo by Eloi Landes, to be credited);
-  - **a few reminders** of the site's identity, chosen sparingly (for instance its Tango red `#E63329` or one
-    of its typefaces), not the site's whole token set. The site's `tango-projet.github.io/assets/tokens.css`
-    is a reference to borrow from, not a stylesheet the middleware must reproduce.
+  - **Confirmed for the redesign:** keep the official TANGO logo in its supplied black/white variants.
+    The middleware's existing `DESIGN.md` describes the interface being replaced, not an external brand
+    authority. Its beige palette and `#E63329` accent are not constraints for the new interface, and the
+    latter must not be presented as an official TANGO brand colour.
+  - **Redesign feedback:** the first inventory/workshop/map concepts were rejected as dull, generic and
+    overloaded. Derive the new interface from the official logo's strong black/white contrast and clear,
+    rounded silhouettes. Do not just recolour the old multi-panel compositions. The primary experience is
+    a control dashboard and a guided setup for non-experts: a clear next action, a dominant image,
+    contextual controls and an immediate visible result. Accessibility must preserve every option and
+    precise values: use sliders with numeric entry, meaningful units and explained trade-offs where
+    appropriate, rather than replacing continuous settings with coarse short/long presets. Good defaults
+    are starting points; the user can inspect and tune them. Organise information without removing control.
 - Name: **TANGO** / Tango middleware. Institutional context: UMMISCO 2026 incentive programme, IRD, ACROSS
   Lab (Hanoi), IRIT, GAMA platform.
 - Language: **English** for the UI, docs and messages.
@@ -97,11 +106,20 @@ same way.
 ## Product Principles
 
 1. **Modellers first.** Every screen should be usable by someone who knows GAMA but not robotics: explain
-   in the interface, hide the rare settings, never require hand-tuning a robot or a camera.
+   each setting in context, give a useful default, show its value and effect, and support precise adjustment.
+   Every option remains available; organise by task rather than withholding settings from novices.
 2. **Demo-proof.** The state of the bench (camera, tags, robots, GAMA link) must be readable at a glance,
    problems must name their fix, and stopping everything must always be one action away.
 3. **Measured, not assumed.** Calibration, camera placement and robot behaviour are recovered from what the
    camera sees; the UI shows the measurement and its quality rather than asking for magic numbers.
+   A repeatable robustness trial belongs to the setup itself: move an identified tag at a controlled or
+   measured speed, record losses and recovery times alongside processing cost, then compare settings.
+   Save the trial protocol, settings and results with the installation. Synthetic trials verify behaviour
+   but cannot validate real camera exposure, lighting or motion blur.
+  Performance feedback starts as soon as any video source is connected, for every robot model. A final
+  recognition/performance stage brings global detection, local decoding, KLT and camera adjustments into
+  one measured workspace. Distinguish incoming video, processed frames, full-image rediscovery and fresh
+  robot positions; the configured camera FPS and interface preview rate are not tracking performance.
 4. **Open and generic.** Any GAMA model, any differential robot, any camera: the interface exposes the
    mechanisms (topics, controllers, calibration) so researchers can extend them, not a closed product.
 5. **Recognisably TANGO.** The tool belongs to the same project as the site and the paper: the logo and a few

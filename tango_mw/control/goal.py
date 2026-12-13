@@ -34,6 +34,7 @@ class Goal:
     started: float = field(default_factory=time.time)
     distance: float = math.inf
     reached: bool = False  # position reached: only the final heading is left (hysteresis)
+    speed_m_s: Optional[float] = None  # optional travel-speed ceiling for repeatable trials
     ended: float = 0.0
 
     @property
@@ -42,6 +43,7 @@ class Goal:
 
     def describe(self) -> Dict[str, Any]:
         return {"x": self.x, "y": self.y, "heading": self.heading, "status": self.status,
+                "speed_m_s": self.speed_m_s,
                 "message": self.message, "distance": None if math.isinf(self.distance) else self.distance,
                 "source": self.source, "elapsed": (self.ended or time.time()) - self.started}
 
@@ -52,6 +54,8 @@ def drive_to(goal: Goal, state: RobotState, cfg: GotoConfig, max_linear: float,
     dx, dy = goal.x - state.x, goal.y - state.y
     goal.distance = math.hypot(dx, dy)
     speed = max(0.02, cfg.speed_fraction * max_linear)
+    if goal.speed_m_s is not None:
+        speed = min(max_linear, goal.speed_m_s)
     # Hysteresis: once the position is reached, do not chase it again for a centimetre of drift
     # while turning in place (that would alternate between two turns forever).
     if goal.distance <= cfg.position_tolerance:
@@ -76,7 +80,7 @@ def drive_to(goal: Goal, state: RobotState, cfg: GotoConfig, max_linear: float,
         goal.status = "moving"
         # slow down when close, and when not facing the target
         v = min(speed, cfg.k_distance * goal.distance) * max(0.0, math.cos(err))
-        return BodyCommand(linear=max(v, 0.02), angular=w)
+        return BodyCommand(linear=min(speed, max(v, 0.02)), angular=w)
     if goal.heading is not None:
         err = wrap_angle(goal.heading - state.theta)
         if abs(err) > math.radians(cfg.heading_tolerance):

@@ -64,7 +64,7 @@ class MobileCameraConfig(_Model):
 
 class CameraConfig(_Model):
     name: str = Field("main", description="Camera name (unique), shown in the interface")
-    enabled: bool = True
+    enabled: bool = Field(True, description="Additional cameras only: enable this view. The main camera always remains present.")
     source: str = Field(
         "mobile",
         description="Camera index (e.g. 0), video file path, URL (rtsp/http), 'mobile' (phone) or 'synthetic' "
@@ -105,12 +105,24 @@ class CameraConfig(_Model):
 
 
 # --------------------------------------------------------------------------- detection
+class KLTConfig(_Model):
+    global_interval: int = Field(10, ge=2, le=300, description="Search the whole image every N frames (including new/lost tags)")
+    redetect_interval: int = Field(5, ge=1, le=300, description="Decode tracked robot tags locally every N frames; retry immediately when tracking fails")
+    max_decode_age: float = Field(0.5, gt=0, le=2, description="Maximum seconds a robot can be tracked without decoding its ID again")
+    max_frame_gap: float = Field(0.25, gt=0, le=1, description="Reset optical flow after a longer gap between images (s)")
+    fb_error: float = Field(1.0, gt=0, le=5, description="Maximum forward/backward tracking error (pixels)")
+    min_points: int = Field(6, ge=4, le=32, description="Minimum consistent feature points needed to accept a track")
+
+
 class DetectorConfig(_Model):
     family: Literal["tag16h5", "tag25h9", "tag36h10", "tag36h11"] = "tag36h11"
     backend: Literal["auto", "opencv", "pupil"] = "opencv"
     decimate: float = Field(1.0, description="Image downsampling before detection (>1 = faster)")
     corner_refinement: Literal["none", "subpix", "contour", "apriltag"] = "subpix"
     min_marker_perimeter: float = Field(0.02, description="Minimal perimeter relative to the image size")
+    mode: Literal["detection", "klt"] = Field("detection", description="Robot positions come from detection every frame, or KLT tracking with periodic decoding")
+    compare: bool = Field(False, description="Run both modes on the same frames and compare them; costs extra CPU. Only the selected mode drives robots")
+    klt: KLTConfig = KLTConfig()
 
 
 # --------------------------------------------------------------------------- world

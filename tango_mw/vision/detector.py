@@ -27,6 +27,8 @@ log = logging.getLogger(__name__)
 class TagDetection:
     id: int
     corners: np.ndarray  # (4, 2) float64, TL TR BR BL
+    source: str = "decoded"  # decoded | local | klt
+    decode_age: float = 0.0  # seconds since the identity was actually decoded
 
     @property
     def center(self) -> np.ndarray:
@@ -64,6 +66,7 @@ class TagDetector:
         self._aruco = None
         self._last: Dict[int, Tuple[np.ndarray, float]] = {}  # tag id -> (corners, when last seen)
         self.recovered: List[int] = []  # tags of the last frame found only by the local search
+        self.local_attempts = 0
         if self.backend in ("auto", "pupil"):
             try:
                 from pupil_apriltags import Detector  # type: ignore
@@ -109,34 +112,43 @@ class TagDetector:
         for d in self._detect_gray(padded):
             found.setdefault(d.id, TagDetection(d.id, d.corners - p))
         self.recovered: List[int] = []
-        h, w = gray.shape[:2]
+        self.local_attempts = 0
         rois = 0
         for tid, (corners, seen) in sorted(self._last.items(), key=lambda kv: -kv[1][1]):
             if tid in found or now - seen > self.MEMORY_S or rois >= self.MAX_ROIS:
                 continue
             rois += 1
-            side = max(4.0, float(np.mean(np.linalg.norm(np.roll(corners, -1, 0) - corners, axis=1))))
-            m = max(1.5 * side, 24.0)  # room for a moving robot, or a small camera shake
-            x0, y0 = int(max(0, corners[:, 0].min() - m)), int(max(0, corners[:, 1].min() - m))
-            x1, y1 = int(min(w, corners[:, 0].max() + m)), int(min(h, corners[:, 1].max() + m))
-            if x1 - x0 < 8 or y1 - y0 < 8:
-                continue
-            scale = float(min(4.0, max(1.0, self.ROI_TARGET_PX / side)))
-            roi = gray[y0:y1, x0:x1]
-            if scale > 1.0:
-                roi = cv2.resize(roi, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-            roi = cv2.copyMakeBorder(roi, p, p, p, p, cv2.BORDER_REPLICATE)
-            for d in self._detect_gray(roi, roi=True):
-                if d.id == tid:
-                    pts = (d.corners - p + 0.5) / scale - 0.5 + np.array([x0, y0], dtype=np.float64)
-                    found[tid] = TagDetection(tid, pts)
-                    self.recovered.append(tid)
-                    break
+            d = self.detect_local(gray, tid, corners)
+            if d is not None:
+                found[tid] = d
+                self.recovered.append(tid)
         for tid, d in found.items():
             self._last[tid] = (d.corners.copy(), now)
         for tid in [t for t, (_, seen) in self._last.items() if now - seen > self.MEMORY_S]:
             del self._last[tid]
         return list(found.values())
+
+    def detect_local(self, gray: np.ndarray, tid: int, corners: np.ndarray) -> Optional[TagDetection]:
+        """Decode the expected ID in a full-resolution, enlarged crop. Never returns a remembered pose."""
+        self.local_attempts += 1
+        h, w = gray.shape[:2]
+        side = max(4.0, float(np.mean(np.linalg.norm(np.roll(corners, -1, 0) - corners, axis=1))))
+        m = max(1.5 * side, 24.0)
+        x0, y0 = int(max(0, corners[:, 0].min() - m)), int(max(0, corners[:, 1].min() - m))
+        x1, y1 = int(min(w, corners[:, 0].max() + m)), int(min(h, corners[:, 1].max() + m))
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            return None
+        scale = float(min(4.0, max(1.0, self.ROI_TARGET_PX / side)))
+        roi = gray[y0:y1, x0:x1]
+        if scale > 1.0:
+            roi = cv2.resize(roi, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        p = self.EDGE_PAD
+        roi = cv2.copyMakeBorder(roi, p, p, p, p, cv2.BORDER_REPLICATE)
+        for d in self._detect_gray(roi, roi=True):
+            if d.id == tid:
+                pts = (d.corners - p + 0.5) / scale - 0.5 + np.array([x0, y0], dtype=np.float64)
+                return TagDetection(tid, pts, source="local")
+        return None
 
     def _detect_gray(self, gray: np.ndarray, roi: bool = False) -> List[TagDetection]:
         if self._pupil is not None:

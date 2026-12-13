@@ -9,7 +9,7 @@ It has two jobs:
 1. **Match the two worlds.** A camera you configure (USB, IP stream, or a phone) films the scene. AprilTags placed in the corners delimit the world, and every robot carries its own tag. The middleware detects the tags, computes the image → world homography, then publishes the robots' poses on ROS 2 at a fixed rate, both in metres and in GAMA coordinates.
 2. **Drive the robots.** For each robot, GAMA sends a *speed + heading* request. A controller turns it into a robot command, then the robot's own calibration (gains, dead zones, drift) adapts it to the hardware. Several controllers are provided, calibration is automatic, and you can write your own controllers: they are hot-reloaded.
 
-A **web administration interface** lets you set everything: camera, tags, GAMA frame, robots, controllers (with a code editor), calibration, manual driving, emergency stop, ROS network state (nodes, topics, reachable robots) and logs. It is built around the **scene**: a top-down plan of the field (GAMA grid, boundary tags, robots) with the live camera image as an inset. One status sentence and a sticky **Stop all** button (Space; hold one second to release) sit at the top; a slim rail on the left opens *Setup* (a checklist that turns green as the setup progresses), *Robots*, *Calibration*, *Camera* and *Expert* beside the scene; clicking a robot opens its inspector (state, go to a point, send home, hold-to-drive pad, calibration and tracking charts). *Present* mode shows the scene alone for a projector. Rarely needed settings are folded away.
+The **web workspace** guides you through a resumable installation: Projects → Video sources → Read tags → Field corners → Camera placement → Robots → GAMA → Recognition. Each project opens on its live field workspace. Settings sit beside live video, with exact values and observed performance. Compare changes before keeping them, record tag-loss trials, and switch between detection and KLT. Projects retain the complete installation and preparation progress. The **Full controls** link (`/tools`) keeps the scene, controller editor, detailed charts, network diagnostics and logs available. See the [guided setup](docs/guided-setup.md).
 
 **Setup manual** (GitHub Pages, from [`docs/`](docs/)): a complete walk-through with screenshots — 3 differential robots, a square field delimited by 4 tags, a phone as the camera, a GAMA model ([`docs/gama/tango_demo.gaml`](docs/gama/tango_demo.gaml)): hardware, software, configuration, calibration and running the demo. To publish it: repository *Settings → Pages → Deploy from a branch*, branch `main`, folder `/docs`.
 
@@ -44,7 +44,7 @@ The middleware only uses standard messages (`std_msgs`, `geometry_msgs`), so the
 python -m tango_mw                          # = tango-mw run, reads/creates config/config.yaml
 python -m tango_mw run --camera 0           # USB camera #0
 python -m tango_mw run --camera mobile      # a phone (see "Phone as camera")
-python -m tango_mw run --camera synthetic   # simulated camera (no hardware)
+python -m tango_mw run --camera synthetic --bus loopback  # simulated camera and robots
 python -m tango_mw run --bus ros2           # fails explicitly if rclpy is missing
 ```
 
@@ -61,7 +61,7 @@ python -m tango_mw service install                        # start automatically 
 
 ### Trying it without hardware
 
-The `synthetic` camera source (never the default: `--camera synthetic`, or *Simulation* at the bottom of the Camera panel) renders a virtual arena with its tags. The simulated robots react to the commands sent by the middleware, and their dynamics deliberately differ from the default settings: gains, dead zone, drift, tag mounted askew. So you can test everything without hardware: detection, homography, control, and check that automatic calibration finds the true parameters.
+Start with `--camera synthetic --bus loopback`, or choose the simulated source in **Cameras → Connect** and the loopback bus in **GAMA**. The source renders a virtual arena with tags; simulated robots have different gains, dead zones, drift and tag alignment. This exercises the complete setup, recognition and calibration flow. A simulated camera alone does not disconnect physical command outputs. Synthetic results do not establish optical quality or performance gains on hardware.
 
 ### Starting automatically at boot
 

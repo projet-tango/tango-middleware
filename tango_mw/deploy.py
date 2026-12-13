@@ -20,18 +20,21 @@ from .vision.tracker import RobotObservation, WorldSnapshot
 # --------------------------------------------------------------------------- scan
 
 
-def scan_tags(app, duration: float = 1.0) -> Dict[str, Any]:
+def scan_tags(app, duration: float = 1.0, camera: Optional[str] = None) -> Dict[str, Any]:
     """Accumulate detections over `duration` seconds for stable results."""
     stats: Dict[int, Dict[str, Any]] = {}
     frames = 0
-    last_seq = -1
+    unit = app.unit(camera)
+    last_seq = unit.frame_seq
     t_end = time.time() + max(0.1, duration)
     while time.time() < t_end:
-        if app.frame_seq != last_seq:
-            last_seq = app.frame_seq
-            snap: WorldSnapshot = app.snapshot
+        if unit.frame_seq != last_seq:
+            last_seq = unit.frame_seq
+            snap: WorldSnapshot = unit.snapshot
             frames += 1
             for d in snap.detections:
+                if d.source == "klt":
+                    continue
                 s = stats.setdefault(d.id, {"n": 0, "centers": [], "sides": [], "angles": [], "corners": []})
                 s["n"] += 1
                 s["corners"].append(np.asarray(d.corners, dtype=np.float64))
@@ -43,7 +46,7 @@ def scan_tags(app, duration: float = 1.0) -> Dict[str, Any]:
     cfg: AppConfig = app.cfg
     world_ids = {t.id for t in cfg.world.tags}
     robots = {r.tag_id: r.name for r in cfg.robots}
-    snap = app.snapshot
+    snap = unit.snapshot
     H = snap.H
     tags = []
     for tid, s in sorted(stats.items()):
@@ -60,10 +63,12 @@ def scan_tags(app, duration: float = 1.0) -> Dict[str, Any]:
             "robot": robots.get(tid),
         }
         if H is not None:
-            x, y = apply_h(H, app.tracker._undistort(np.array([c])))[0]
+            x, y = apply_h(H, unit.tracker._undistort(np.array([c])))[0]
             row["world"] = [float(x), float(y)]
         tags.append(row)
-    return {"frames": frames, "tags": tags, "homography_valid": H is not None, "image_size": list(snap.image_size)}
+    return {"frames": frames, "tags": tags, "homography_valid": H is not None, "image_size": list(snap.image_size),
+            "camera": unit.name, "crop_offset": list(unit.crop_offset),
+            "preview_size": [unit.frame.shape[1], unit.frame.shape[0]] if unit.frame is not None else [0, 0]}
 
 
 # --------------------------------------------------------------------------- world

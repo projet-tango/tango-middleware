@@ -91,6 +91,7 @@ class SetupChecks:
 
     def __init__(self, window: int = 60):
         self.history: Deque[Set[int]] = collections.deque(maxlen=window)
+        self.world_history: Deque[Optional[Set[int]]] = collections.deque(maxlen=window)
         self.levels: Deque[float] = collections.deque(maxlen=window)  # mean brightness of every frame
         self.result: Dict[str, Any] = {"overall": "unknown", "checks": [], "stamp": 0.0}
         self._next = 0.0
@@ -101,12 +102,13 @@ class SetupChecks:
     def reset(self) -> None:
         """No more frames (camera closed, phone gone): forget the window, results become 'unknown'."""
         self.history.clear()
+        self.world_history.clear()
         self.levels.clear()
         self.result = {"overall": "unknown", "checks": [], "stamp": time.time()}
 
     def update(self, frame: np.ndarray, dets: List[TagDetection], snap, cfg: AppConfig, fps: float,
                phone: Optional[Dict[str, Any]] = None, camera=None, single_camera: bool = True,
-               measured_heights: Optional[Dict[str, float]] = None) -> None:
+               measured_heights: Optional[Dict[str, float]] = None, world_sample: bool = True) -> None:
         """camera: this camera's configuration (default: the main one). With several cameras a robot
         legitimately leaves one camera's view, so the 'flickering robot' check is skipped, and tag
         heights measured by triangulation count as set."""
@@ -114,6 +116,7 @@ class SetupChecks:
         self._single = single_camera
         self._measured = measured_heights or {}
         self.history.append({d.id for d in dets})
+        self.world_history.append(self.history[-1] if world_sample else None)
         g = frame if frame.ndim == 2 else frame[:, :, 1]  # green ~ luminance, no conversion needed
         self.levels.append(float(g[::16, ::16].mean()))
         now = time.time()
@@ -188,12 +191,13 @@ class SetupChecks:
 
         # boundary tag detection stability
         n = len(self.history)
-        rates = {i: sum(1 for h in self.history if i in h) / n for i in world_ids}
+        world_samples = [h for h in self.world_history if h is not None]
+        rates = {i: sum(i in h for h in world_samples) / len(world_samples) for i in world_ids} if world_samples else {}
         weak = {i: r for i, r in rates.items() if r < 0.95}
         worst = min(rates.values()) if rates else 0.0
-        out.append(_check("world_tags", "Boundary tags detected", "ok" if not weak else "warn" if worst >= 0.5 else "bad",
-                          ("none in view" if rates and max(rates.values()) == 0 else
-                           ", ".join(f"#{i} {r:.0%}" for i, r in sorted(weak.items())) or f"all {len(world_ids)} in every frame"),
+        out.append(_check("world_tags", "Boundary tags detected", "unknown" if not world_samples else "ok" if not weak else "warn" if worst >= 0.5 else "bad",
+                          ("waiting for a field check" if not world_samples else "none in view" if rates and max(rates.values()) == 0 else
+                           ", ".join(f"#{i} {r:.0%}" for i, r in sorted(weak.items())) or f"all {len(world_ids)} in every field check"),
                           "Some boundary tags are missed: check they are in view, flat, well lit and not too small."))
 
         # robot tags flickering (a robot can legitimately be out of view: only partial detection is suspicious)

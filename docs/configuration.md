@@ -9,6 +9,8 @@ nav_order: 4
 1. TOC
 {:toc}
 
+The default interface now provides a [guided, resumable setup](guided-setup.md). Its settings apply live, with **Keep** and **Undo**. The panel names and screenshots below describe **Full controls** (`/tools`), where the existing Apply buttons remain available.
+
 With the [example configuration](examples/config-3-robots.yaml) most of this is already done: this page
 explains what each part means, and how to do it from scratch with the interface. Every form is a draft
 until you **Apply** it (live) or **Apply and save** it (written to `config/config.yaml`).
@@ -65,6 +67,60 @@ The **Framing** section makes the field fill the image, so that every tag gets m
   and detection is faster. **Use the whole image** removes the crop. Crop again after moving the camera.
 
 Positions do not change with a crop: the middleware works in the coordinates of the whole image.
+
+### Robot tracking: detection or KLT
+
+Under **Camera → Robot tracking**, choose **Detection every frame** (the default, existing detector)
+or **KLT + periodic detection**, then **Apply** or **Apply and save**. The setting applies to all cameras;
+each camera keeps its own tracking state. **Compare** runs both independently on the same images, while
+only the selected mode supplies robot positions to control and GAMA. Leave Compare off for normal use:
+running both costs extra CPU and can reduce the processing rate.
+
+KLT follows feature points inside each configured robot tag between images, using forward/backward
+checks and a robust geometric fit to move its four corners. It does not extrapolate a hidden robot's
+position. Failed flow triggers local decoding near the last measured position. Accepted flow is also
+checked by periodic local ID decoding, and expires if its identity cannot be decoded again in time.
+Unknown tags are discovered by the periodic global search. Unassigned robots therefore still need a
+global search before identification. Boundary tags are decoded locally every `redetect_interval` frames between global searches so the
+field tracker can continue checking camera movement; they are never followed with KLT. The existing
+`world.tag_hold` retains fixed field measurements between these checks. Image-quality diagnostics count
+only attempted field checks, rather than treating deliberately skipped frames as failed detections.
+
+The advanced **klt** settings default to:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `global_interval` | 10 frames | Whole-image search, including lost and new robots |
+| `redetect_interval` | 5 frames | Local ID decoding of tracked robot tags |
+| `max_decode_age` | 0.5 s | Maximum time to accept flow without confirming the ID |
+| `max_frame_gap` | 0.25 s | A longer frame gap discards flow and starts a global search |
+| `fb_error` | 1 px | Maximum forward/backward point discrepancy |
+| `min_points` | 6 | Minimum consistent points to accept a track |
+
+Changing the mode, comparison setting, tag IDs, camera source, image dimensions or framing starts a fresh
+measurement window. The diagnostics below the settings show the last 300 processed frames, separately
+for each camera and pipeline:
+
+- Mean and P95 processing time, plus the numbers of global and local searches. Timing includes grayscale
+  conversion, optical flow, feature extraction and tag decoding; it excludes diagnostic aggregation,
+  camera reception/decoding, pose conversion and rendering. Compare these costs with Compare enabled;
+  disable it to measure the selected mode's actual processing rate without shadow work. Both pipelines
+  process identical frames, but share CPU/cache and their execution order alternates.
+- Per-robot coverage and visible-to-missing transitions. KLT coverage includes accepted optical flow,
+  so increased coverage does not by itself establish correct tracking.
+- Position/heading motion residuals in pixels/degrees: departure from the pose predicted by the preceding measured image
+  velocity, over consecutive observations with frame gaps no greater than 0.25 s. Acceleration, turns,
+  changing perspective, drift and measurement noise all contribute; this is not a pure jitter score.
+- When Compare is on, shared observations, mean position/heading disagreement, and frames where only
+  one mode found the robot. Neither pipeline is ground truth.
+
+Diagnostics are also available as `vision` in `/api/cameras/status` and `/api/status` (`cameras`).
+**Export measurements (JSON)** saves the current windows with their detector settings for later comparison.
+The same download is available at `/api/vision/measurements`.
+Robot publications include `observation_source` (`decoded`, `local`, `klt`, or `fused`) and `decode_age`
+in seconds. A lost robot has no current observation source. A source/framing change or a long gap
+discards optical-flow state. Physical validation is still needed: synthetic tests check known image
+motion and loss/recovery behavior, not real-camera accuracy or a guaranteed speedup.
 
 ## The setup checks
 
