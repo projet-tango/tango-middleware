@@ -81,6 +81,7 @@ def test_rates_use_processed_frames_and_complete_scene_cycles():
     camera.add(20, False, 1, now=.1)
     info = camera.describe(now=.1)
     assert info["processed_fps"] == pytest.approx(10)
+    assert camera.describe(now=.15)["processed_fps"] == pytest.approx(10)
     assert info["work_mean_ms"] == pytest.approx(15)
     assert info["global_search_hz"] == 0  # no global search in the measured interval
     assert camera.describe(now=4)["processed_fps"] is None

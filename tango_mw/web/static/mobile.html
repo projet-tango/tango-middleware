@@ -58,6 +58,7 @@ if (!device) { device = "web-" + Math.random().toString(36).slice(2, 10); store.
 
 let settings = { width: 1280, height: 720, fps: 15, jpeg_quality: 80, lens: "back", torch: false };
 let stream = null, ws = null, running = false, backoff = 1000, timer = null, sent = 0, sentFps = 0, lastStat = 0, wakeLock = null, camKey = "";
+let cameraUpdate = Promise.resolve(), encoding = false;
 
 function setState(text, cls, detail) {
   $("#state").textContent = text; $("#state").className = cls || "";
@@ -65,19 +66,23 @@ function setState(text, cls, detail) {
 }
 
 async function openCamera() {
-  const key = `${settings.lens}/${settings.width}x${settings.height}@${settings.fps}`;
+  const key = `${settings.camera_id}/${settings.lens}/${settings.width}x${settings.height}@${settings.fps}`;
   if (stream && camKey === key && stream.getVideoTracks()[0]?.readyState === "live") return;
+  const requested = settings.camera_id?.startsWith("web:") ? settings.camera_id.slice(4) : null;
+  const devices = requested ? await navigator.mediaDevices.enumerateDevices().catch(() => []) : [];
+  const selection = devices.some(d => d.kind === "videoinput" && d.deviceId === requested)
+    ? { deviceId: { exact: requested } }
+    : { facingMode: settings.lens === "front" ? { exact: "user" } : { ideal: "environment" } };
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
-    facingMode: settings.lens === "front" ? "user" : { ideal: "environment" },
+    ...selection,
     width: { ideal: settings.width || 1280 }, height: { ideal: settings.height || 720 },
     frameRate: { ideal: settings.fps || 15 } } });
   camKey = key;
   video.srcObject = stream;
   await video.play().catch(() => {});
-  applyTrackSettings();
 }
-function applyTrackSettings() {
+async function applyTrackSettings() {
   const track = stream && stream.getVideoTracks()[0];
   if (!track || !track.getCapabilities) return;
   const caps = track.getCapabilities(), adv = {};
@@ -85,11 +90,29 @@ function applyTrackSettings() {
   if (caps.focusMode && settings.focus === "infinity" && caps.focusMode.includes("manual") && caps.focusDistance) {
     adv.focusMode = "manual"; adv.focusDistance = caps.focusDistance.max;
   } else if (caps.focusMode && caps.focusMode.includes("continuous")) adv.focusMode = "continuous";
-  if (caps.exposureCompensation && settings.exposure_compensation) {
-    adv.exposureCompensation = Math.max(caps.exposureCompensation.min, Math.min(caps.exposureCompensation.max, settings.exposure_compensation));
+  if (caps.exposureCompensation) {
+    adv.exposureCompensation = Math.max(caps.exposureCompensation.min, Math.min(caps.exposureCompensation.max, settings.exposure_compensation || 0));
   }
   if (caps.zoom && settings.zoom) adv.zoom = Math.max(caps.zoom.min, Math.min(caps.zoom.max, settings.zoom));
-  track.applyConstraints({ advanced: [adv] }).catch(() => {});
+  await track.applyConstraints({ ...track.getConstraints(), advanced: [adv] }).catch(() => {});
+}
+
+async function reportCapabilities(sock) {
+  const track = stream?.getVideoTracks()[0];
+  if (!track) return;
+  const actual = track.getSettings();
+  const active = actual.deviceId ? "web:" + actual.deviceId : "web:active";
+  const camera = (id, label, caps, facing) => ({
+    id, label, facing: (facing || caps.facingMode?.[0]) === "user" ? "front"
+      : (facing || caps.facingMode?.[0]) === "environment" ? "back" : undefined,
+    width: caps.width, height: caps.height, fps: caps.frameRate, zoom: caps.zoom,
+    exposure: caps.exposureCompensation, torch: caps.torch?.includes?.(true)
+  });
+  const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+  const cameras = devices.filter(d => d.kind === "videoinput" && d.deviceId && "web:" + d.deviceId !== active)
+    .map(d => camera("web:" + d.deviceId, d.label, d.getCapabilities?.() || {}));
+  cameras.unshift(camera(active, track.label, track.getCapabilities?.() || {}, actual.facingMode));
+  if (sock === ws && sock.readyState === 1) sock.send(JSON.stringify({ type: "capabilities", active, cameras }));
 }
 
 async function keepAwake() {
@@ -112,7 +135,18 @@ function connect() {
     if (typeof ev.data !== "string") return;
     const m = JSON.parse(ev.data);
     if (m.type === "welcome") { welcomed = true; backoff = 1000; setState("Connected to " + m.server, "ok", ""); $("#pairrow").style.display = "none"; }
-    else if (m.type === "settings") { settings = { ...settings, ...m }; try { await openCamera(); applyTrackSettings(); } catch (e) { setState("Camera unavailable", "bad", e.message); } }
+    else if (m.type === "settings") {
+      settings = { ...settings, ...m };
+      cameraUpdate = cameraUpdate.then(async () => {
+        if (ws !== sock) return;
+        try {
+          await openCamera();
+          await applyTrackSettings();
+          await reportCapabilities(sock).catch(() => {});
+          setState("Connected to the middleware", "ok");
+        } catch (e) { setState("Camera unavailable", "bad", e.message); }
+      });
+    }
     else if (m.type === "error") {
       if (m.reason === "bad_code") { $("#pairrow").style.display = ""; setState("Wrong pairing code", "bad", "Enter the code shown in the middleware interface (Camera panel)."); backoff = 5000; }
       else if (m.reason === "busy") { setState("Another phone is already streaming", "warn", "Retrying automatically…"); backoff = 5000; }
@@ -134,10 +168,15 @@ function loop() {
   if (!running) return;
   const period = 1000 / Math.max(1, settings.fps || 15);
   const t0 = performance.now();
-  if (ws && ws.readyState === 1 && video.videoWidth && ws.bufferedAmount < 400000) {
-    if (canvas.width !== video.videoWidth) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
+  const sock = ws;
+  if (!encoding && sock?.readyState === 1 && video.videoWidth && sock.bufferedAmount < 400000) {
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
     ctx.drawImage(video, 0, 0);
-    canvas.toBlob(b => { if (b && ws && ws.readyState === 1) { ws.send(b); sent++; } }, "image/jpeg", (settings.jpeg_quality || 80) / 100);
+    encoding = true;
+    canvas.toBlob(b => {
+      encoding = false;
+      if (b && sock === ws && sock.readyState === 1 && sock.bufferedAmount < 400000) { sock.send(b); sent++; }
+    }, "image/jpeg", (settings.jpeg_quality || 80) / 100);
   }
   const now = Date.now();
   if (now - lastStat > 2000) {
@@ -148,7 +187,8 @@ function loop() {
 }
 async function sendStats() {
   if (!ws || ws.readyState !== 1) return;
-  const st = { type: "stats", fps: Math.round(sentFps * 10) / 10, width: video.videoWidth, height: video.videoHeight };
+  const st = { type: "stats", fps: Math.round(sentFps * 10) / 10, width: video.videoWidth, height: video.videoHeight,
+    actual_zoom: stream?.getVideoTracks()[0]?.getSettings().zoom };
   try { if (navigator.getBattery) { const b = await navigator.getBattery(); st.battery = Math.round(b.level * 100); st.charging = b.charging; } } catch {}
   ws.send(JSON.stringify(st));
   if (ws && $("#state").className === "ok") $("#detail").textContent = `${video.videoWidth}×${video.videoHeight} — ${st.fps} fps`;

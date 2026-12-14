@@ -9,6 +9,9 @@ const steps = [["project","Projects"],["sources","Video sources"],["tags","Read 
 let cfg, schema, status, project, projectList = [], trialData = {current:null,trials:[]};
 let step = "project", selectedCamera, selectedRobot, cameraTab = "image", robotTab = "prepare", allCameras = false;
 let scan = null, corner = 0, fieldWidth = 1.6, fieldHeight = 1, cornerIds = [], cropMode = false;
+let fieldShape = "rectangle", fieldPoints = [], fieldEstimate = "";
+let recognitionTab = "camera";
+let shownCameraCapabilities = "";
 let robotTagCandidates = [], preparationDraft = {};
 let pending = new Map(), touched = new Map(), sending = null, applyTimer, messageTimer, booting = false, polling = false;
 let version = 0, lastCfgAt = 0, lastTrialsAt = 0, driveTimer = null, applyError = null;
@@ -38,7 +41,16 @@ function change(path, value) {
   }
   applyError = null;
   if (!dirty()) measurementBaseline = {status:copy(status), config:copy(cfg), at:Date.now()};
-  if (!touched.has(path)) touched.set(path, copy(get(path)));
+  const parent = [...touched.keys()].find(key=>path.startsWith(key+"."));
+  if (parent) {
+    set(path, value);
+    path = parent;
+    value = get(path);
+  }
+  if (!touched.has(path)) touched.set(path, copy(get(path,measurementBaseline.config)));
+  for (const key of touched.keys()) if (key.startsWith(path+".")) {
+    touched.delete(key);pending.delete(key);
+  }
   set(path, value);
   if (JSON.stringify(value) === JSON.stringify(touched.get(path))) touched.delete(path);
   pending.set(path, ++version); clearTimeout(applyTimer); applyTimer = setTimeout(pushChanges, 300); updateChanges(); updateLive();
@@ -70,7 +82,7 @@ async function undo() {
   await flush();
   const changes = [...touched].map(([path,value]) => ({path:path.split(".").map(p => /^\d+$/.test(p)?Number(p):p), value}));
   if (changes.length) cfg = (await api("PATCH", "/api/config/values", {changes})).config;
-  touched.clear(); measurementBaseline = null; status=await api("GET","/api/status"); render(); message("Your setting changes were undone.");
+  touched.clear(); measurementBaseline = null; status=await api("GET","/api/status"); readFieldAssignments(); render(); message("Your setting changes were undone.");
 }
 
 function updateChanges() {
@@ -92,7 +104,7 @@ function labelForSource(c) { return c.source === "synthetic" ? "Simulation · no
 function boundId(path) { return `setting-${path.replaceAll(".","-")}`; }
 function number(path, label, unit = "", options = {}) {
   const value = get(path), id = boundId(path), {min,max,step:inc="any",help=""} = options;
-  return `<div class="control"><div class="control-heading"><label for="${id}">${e(label)}</label><span class="value-unit"><input id="${id}" data-path="${e(path)}" type="number" value="${value ?? ""}" step="${inc}" ${min === undefined ? "" : `min="${min}"`} ${max === undefined ? "" : `max="${max}"`} ${help ? `aria-describedby="${id}-help"` : ""}>${e(unit)}</span></div>${help ? `<p id="${id}-help">${e(help)}</p>` : ""}</div>`;
+  return `<div class="control"><div class="control-heading"><label for="${id}">${e(label)}</label><span class="value-unit"><input id="${id}" data-path="${e(path)}" type="number" value="${value ?? ""}" step="${inc}" ${Number.isFinite(min) ? `min="${min}"` : ""} ${Number.isFinite(max) ? `max="${max}"` : ""} ${help ? `aria-describedby="${id}-help"` : ""}>${e(unit)}</span></div>${help ? `<p id="${id}-help">${e(help)}</p>` : ""}</div>`;
 }
 function slider(path, label, min, max, inc, unit, help, ends = []) {
   const value = get(path), id = boundId(path), disabled = value === null || value === undefined;
@@ -110,21 +122,76 @@ function next(target, text) { return `<div class="next-step">${button(`next:${ta
 function heading(title, intro) { return `<header class="section-goal"><h1>${e(title)}</h1><p class="intro">${e(intro)}</p></header>`; }
 function video(c, opts = {}) {
   const encoded = encodeURIComponent(c.name);
-  return `<div class="video ${opts.crop ? "crop-active" : ""}" data-video="${e(c.name)}"><img src="/api/stream.mjpg?camera=${encoded}" alt="Live view from ${e(c.name)}" data-stream><p class="video-empty">Waiting for an image. Connect this camera or choose another source.</p><span class="video-label">${e(c.name)} · ${e(labelForSource(c))}</span>${opts.overlay ? '<div id="tag-overlay" class="tag-overlay"></div>' : ""}</div>`;
+  return `<div class="video ${opts.crop ? "crop-active" : ""}" data-video="${e(c.name)}"><img src="/api/stream.mjpg?camera=${encoded}${opts.raw?"&amp;raw=true":""}" alt="Live view from ${e(c.name)}" data-stream><p class="video-empty">Waiting for an image. Connect this camera or choose another source.</p><span class="video-label">${e(c.name)} · ${e(labelForSource(c))}</span>${opts.overlay ? '<div id="tag-overlay" class="tag-overlay"></div>' : ""}</div>`;
 }
 function cameraEvidence({overlay=false,recognition=false} = {}) {
   const cam = camera();
   return `<section class="evidence ${recognition ? "recognition-evidence" : ""}" aria-label="Video and observed performance"><div class="toolbar"><select id="camera-select" aria-label="Camera">${cameras().map(c=>`<option value="${e(c.name)}" ${c.name===cam.name?"selected":""}>${e(c.name)}${c.enabled?"":" · disabled"}</option>`).join("")}</select>${button("all-cameras",allCameras ? "Selected camera" : `View all cameras (${cameras().filter(c=>c.enabled).length})`)}</div>${allCameras ? `<div class="camera-grid">${cameras().filter(c=>c.enabled).map(c=>`<button data-action="camera:${e(c.name)}" class="${c.name===selectedCamera?"selected":""}">${video(c)}<p class="camera-caption" data-camera-rate="${e(c.name)}"></p></button>`).join("")}</div>` : video(cam,{overlay,crop:cropMode})}<div class="video-footer"><span data-live="camera-error"></span><span>Preview limit ${fmt(cfg.web.preview_fps,0)} fps · independent of recognition</span></div><div class="live-strip"><span>Processed <strong data-live="processed-fps">—</strong> fps</span><span>Scene <strong data-live="scene-hz">—</strong> Hz</span><a href="#recognition">Recognition &amp; performance</a></div><p class="measurement-note" data-live="measurement-state"></p><p class="context-note" data-live="scene-coverage"></p><div data-live-detail="robot-rates"></div><p class="context-note" data-live="received-rate"></p><div data-live-detail="setting-comparison"></div>${recognition ? `<dl class="measurements"><dt>Analysis work per frame</dt><dd><span data-live="work-ms">—</span> ms</dd><dt>Recognition only</dt><dd><span data-live="recognition-ms">—</span> ms</dd><dt>Whole-image searches</dt><dd><span data-live="global-hz">—</span> Hz</dd><dt>Local decoding attempts</dt><dd><span data-live="local-hz">—</span> /s</dd><dt>Oldest robot observation</dt><dd><span data-live="oldest-age">—</span> ms</dd></dl><p class="context-note">A scene cycle includes a fresh observation of every enabled robot. Camera FPS, preview FPS and ROS publishing rate are different measurements.</p>` : ""}</section>`;
 }
-function cameraControls(compact=false) {
-  const c = camera(), p = camPath();
-  if (c.source.trim().toLowerCase() === "synthetic") return `<h2>Try the simulated camera</h2><p class="help">This checks the setup and processing flow. It cannot validate real exposure, lighting or motion blur.</p>${slider(`${p}.synthetic.px_per_m`,"Image detail",100,1000,10,"px/m","More pixels make small tags clearer and increase processing.",["Fewer pixels","More detail"])}${slider(`${p}.synthetic.noise_px`,"Image noise",0,10,.1,"levels","Add simulated image noise to see whether recognition still holds.")}${slider(`${p}.synthetic.perspective`,"Perspective",0,.3,.01,"","Changes the simulated viewing angle. Recheck the field transform afterwards.")}${select(`${p}.synthetic.view`,"Camera viewpoint",[["top","Above the field"],["oblique","Oblique view"]])}`;
-  let out = `<h2>${compact ? "Camera settings" : "Balance detail and motion"}</h2><div class="field-row"><span>Requested image size</span><span class="dimensions"><input type="number" min="1" step="1" data-path="${p}.width" value="${c.width ?? ""}" aria-label="Image width"> × <input type="number" min="1" step="1" data-path="${p}.height" value="${c.height ?? ""}" aria-label="Image height"> px</span></div><p class="help">More pixels help smaller tags; they also increase bandwidth and processing. The device may deliver a different size.</p>${number(`${p}.fps`,"Requested frame rate","fps",{min:1,step:1,help:"A request to the camera, not a guarantee. Compare the processed rate beside the image."})}`;
-  if (c.source.trim().toLowerCase() === "mobile") {
-    const m = `${p}.mobile`;
-    out += `<div class="control-section">${slider(`${m}.max_exposure_ms`,"Exposure limit",.1,1000,.1,"ms","A shorter limit reduces motion blur, but the phone may raise ISO and add noise. Actual exposure can be shorter.",["Less blur","More light"])}<label class="check-row"><input type="checkbox" data-auto-path="${m}.max_exposure_ms" ${c.mobile.max_exposure_ms===null?"checked":""}><span>Let the camera choose without an exposure limit</span></label>${select(`${m}.focus`,"Focus",[["auto","Automatic"],["infinity","Fixed at infinity"]],"Automatic focus adapts but can hunt. Fixed focus helps if the field stays sharp.")}${slider(`${m}.zoom`,"Zoom",1,10,.1,"×","Larger tags are easier to read; zooming also reduces the visible field. The lens can limit this setting.")}${slider(`${m}.jpeg_quality`,"Image transmission quality",30,100,1,"%","Higher preserves tag edges but sends more data. Lower quality can introduce compression artefacts.")}${number(`${m}.exposure_compensation`,"Brightness compensation","steps",{step:1,help:"Supported steps depend on the phone."})}${check(`${m}.torch`,"Keep the phone torch on")}</div>`;
-  } else out += `<div class="control-section">${number(`${p}.exposure`,"Manual exposure","driver units",{help:"Leave empty for the device default. Exposure units depend on the camera driver; they are not necessarily milliseconds."})}${select(`${p}.autofocus`,"Autofocus",[[null,"Device default"],[true,"Automatic"],[false,"Fixed / off"]])}</div>`;
-  return out;
+function cameraControls() {
+  return `<div data-camera-controls>${cameraSettings()}</div>`;
+}
+
+function cameraCapabilities() {
+  const c = camera(), caps = camStatus()?.info?.capabilities;
+  const devices = Array.isArray(caps?.cameras) ? caps.cameras.filter(d=>typeof d?.id==="string") : [];
+  const active = devices.find(d=>d.id===caps?.active);
+  const selected = c.mobile.camera_id ? devices.find(d=>d.id===c.mobile.camera_id)
+    : active?.facing===c.mobile.lens ? active
+    : devices.find(d=>d.facing===c.mobile.lens) || (!active?.facing ? active : undefined);
+  return {devices, selected, active};
+}
+
+function cameraSettings() {
+  const c = camera(), p = camPath(), source = c.source.trim().toLowerCase();
+  if (source === "synthetic") return `<h2>Simulated camera settings</h2>${slider(`${p}.synthetic.px_per_m`,"Image detail",100,1000,10,"px/m","More pixels make small tags clearer and increase processing.",["Fewer pixels","More detail"])}${slider(`${p}.synthetic.noise_px`,"Image noise",0,10,.1,"levels","Add simulated image noise to see whether recognition still holds.")}${slider(`${p}.synthetic.perspective`,"Perspective",0,.3,.01,"","Changes the simulated viewing angle. Recheck the field transform afterwards.")}${select(`${p}.synthetic.view`,"Camera viewpoint",[["top","Above the field"],["oblique","Oblique view"]])}`;
+  const phone = source === "mobile", m = `${p}.mobile`;
+  const {devices, selected, active} = phone ? cameraCapabilities() : {devices:[]};
+  const sizes = (Array.isArray(selected?.sizes) ? selected.sizes : [])
+    .filter(s=>Number.isInteger(s.width)&&Number.isInteger(s.height)&&s.width>0&&s.height>0)
+    .sort((a,b)=>b.width*b.height-a.width*a.height);
+  const exactSize = sizes.find(s=>s.width===c.width&&s.height===c.height);
+  const rangeTop = Array.isArray(selected?.fps_ranges) ? Math.max(0,...selected.fps_ranges
+    .filter(r=>Array.isArray(r)&&r.length===2&&Number.isFinite(r[1])).map(r=>r[1])) : 0;
+  const maxFps = Math.min(selected?.fps?.max || rangeTop || Infinity,
+    exactSize?.max_fps ? Math.round(exactSize.max_fps) : Infinity, active?.id.startsWith("android:")?60:Infinity);
+  const resolution = sizes.length ? `<label class="field-stack">Image size
+    <select data-camera-size aria-label="Image size">${exactSize?"":`<option selected disabled>${c.width&&c.height?`${c.width} × ${c.height} requested`:"Choose a resolution"}</option>`}
+      ${sizes.map(s=>`<option value="${s.width}:${s.height}" ${s===exactSize?"selected":""}>${s.width} × ${s.height}${s.max_fps>0?` · up to ${fmt(s.max_fps,0)} fps`:""}</option>`).join("")}</select></label>`
+    : `<div class="field-row"><span>Requested image size</span><span class="dimensions">
+      <input type="number" min="${Math.max(1,selected?.width?.min || 1)}" ${selected?.width?.max>0?`max="${selected.width.max}"`:""} step="1" data-path="${p}.width" value="${c.width ?? ""}" aria-label="Image width"> ×
+      <input type="number" min="${Math.max(1,selected?.height?.min || 1)}" ${selected?.height?.max>0?`max="${selected.height.max}"`:""} step="1" data-path="${p}.height" value="${c.height ?? ""}" aria-label="Image height"> px</span></div>`;
+  const cameraOptions = [[null,"Automatic within selected direction"],...devices.filter(d=>d.id!=="web:active").map((d,i)=>{
+    const direction = d.facing==="front" ? "Front" : d.facing==="back" ? "Rear" : "Camera";
+    return [d.id,d.label || `${direction} · ${d.intrinsic_zoom>0?`${fmt(d.intrinsic_zoom,1)}× · `:""}#${i+1}`];
+  })];
+  if (c.mobile.camera_id && !cameraOptions.some(([id])=>id===c.mobile.camera_id)) cameraOptions.push([c.mobile.camera_id,"Saved camera (currently unavailable)"]);
+  let out = `<h2>Camera settings</h2>`;
+  if (phone) {
+    const directions = [["back","Rear camera"],["front","Front camera"]];
+    const known = directions.filter(([f])=>devices.some(d=>d.facing===f));
+    const facingOptions = devices.length && active?.id.startsWith("android:") && known.length
+      ? directions.filter(([f])=>f===c.mobile.lens||known.some(([supported])=>supported===f)) : directions;
+    out += select(`${m}.lens`,cameraOptions.length>1?"Default direction":"Camera direction",facingOptions)
+      + (cameraOptions.length>1 ? select(`${m}.camera_id`,"Specific camera",cameraOptions,"Choose a camera exposed separately by the phone. A camera that combines multiple lenses can switch between them as you zoom.") : "");
+  }
+  out += resolution + `<p class="help" data-live="capture-size"></p>`
+    + number(`${p}.fps`,"Requested frame rate","fps",{min:1,max:Number.isFinite(maxFps)?maxFps:undefined,
+      help:Number.isFinite(maxFps)?`This profile reports up to ${maxFps} fps. Light and transmission affect the actual rate.`:"Compare the requested rate with the live rate."});
+  if (!phone) return out + `<div class="control-section">${number(`${p}.exposure`,"Manual exposure","driver units",{help:"Leave empty for the device default."})}${select(`${p}.autofocus`,"Autofocus",[[null,"Device default"],[true,"Automatic"],[false,"Fixed / off"]])}</div>`;
+  const zoom = selected?.zoom;
+  const zoomHelp = "1× is the default view. Below 1× gives a wider view when supported. The phone controls optical switching and digital zoom.";
+  const zoomField = zoom?.min>0 && zoom.max>zoom.min
+    ? slider(`${m}.zoom`,"Zoom",zoom.min,zoom.max,zoom.step>0?zoom.step:"any","×",zoomHelp)
+    : zoom?.min>0 && zoom.max===zoom.min ? `<p class="help">Fixed zoom · ${fmt(zoom.min,1)}×</p>`
+    : number(`${m}.zoom`,"Zoom","×",{min:.01,help:zoomHelp});
+  return out + `<div class="control-section">${zoomField}
+    ${slider(`${m}.max_exposure_ms`,"Exposure limit",.1,1000,.1,"ms","A shorter limit reduces motion blur, but the phone may raise ISO and add noise.")}
+    <label class="check-row"><input type="checkbox" data-auto-path="${m}.max_exposure_ms" ${c.mobile.max_exposure_ms===null?"checked":""}><span>Automatic exposure limit</span></label>
+    ${select(`${m}.focus`,"Focus",[["auto","Automatic"],["infinity","Fixed at infinity"]])}
+    ${slider(`${m}.jpeg_quality`,"Image transmission quality",30,100,1,"%","Higher quality preserves tag edges and sends more data.")}
+    ${number(`${m}.exposure_compensation`,"Brightness compensation","",{min:Math.ceil(selected?.exposure?.min),max:Math.floor(selected?.exposure?.max),step:1})}
+    ${selected?.torch===false?"":check(`${m}.torch`,"Keep the phone torch on")}</div>`;
 }
 function resolveSchema(s) { return s?.$ref ? schema.$defs[s.$ref.split("/").pop()] : s || {}; }
 function schemaDefault(s) { s=resolveSchema(s); if(s.default!==undefined)return copy(s.default); if(s.anyOf)return schemaDefault(s.anyOf.find(x=>x.type!=="null")); if(s.enum)return s.enum[0]; if(s.type==="object")return Object.fromEntries(Object.entries(s.properties||{}).map(([k,v])=>[k,schemaDefault(v)])); if(s.type==="array")return []; if(s.type==="boolean")return false; return s.type==="string"?"":0; }
@@ -143,7 +210,7 @@ function schemaFields(value, spec, path, title="") {
 function fullSettings(path, spec, label) { return `<details><summary>${e(label)}</summary>${schemaFields(get(path),spec,path)}</details>`; }
 function recognitionControls() {
   const d=cfg.detector, active=d.mode==="klt"||d.compare;
-  return `<section class="control-section" id="recognition-method"><h2>Recognition method</h2>${select("detector.mode","Robot tags",[["detection","Detect every processed frame"],["klt","KLT with periodic identity checks"]],"Detection reads identities every frame. KLT follows image features between decoding passes.")}${check("detector.compare","Compare both methods on the same images","Adds processing load. Only the selected method controls the robots; interpret overall throughput with that extra cost in mind.")}${slider("detector.decimate","Detection downsampling",1,8,.1,"×","Lower keeps detail for small tags. Higher reduces the pixels analysed, but can miss tags.",["More detail","Less processing"])}</section><section class="control-section" id="local-tracking"><h2>Global search and local tracking</h2><p class="help">${active?"KLT is active. Errors or the identity-age limit can trigger decoding sooner.":"Detection searches every processed frame. The KLT settings below are kept for when you select KLT or enable comparison."}</p><fieldset ${active?"":"disabled"} style="border:0;padding:0;margin:20px 0 0;min-width:0">${slider("detector.klt.global_interval","Whole-image search interval",2,300,1,"frames","Search the whole processed image, including the current crop, for new or lost tags. Shorter intervals cost more CPU.")}<p class="interval-estimate" data-estimate="global_interval"></p>${slider("detector.klt.redetect_interval","Local identity check interval",1,300,1,"frames","Re-decode tags around their tracked position. Shorter intervals verify identities more frequently.")}<p class="interval-estimate" data-estimate="redetect_interval"></p>${slider("detector.klt.max_decode_age","Maximum time without decoding",.01,2,.01,"s","This time limit can force a check before the frame interval is reached.")}${slider("detector.klt.max_frame_gap","Maximum gap between images",.01,1,.01,"s","Reset optical flow after a longer pause; a longer limit accepts larger image changes.")}${slider("detector.klt.fb_error","Tracking consistency tolerance",.1,5,.1,"px","Lower rejects uncertain tracks sooner. Higher can retain less accurate tracks.")}${slider("detector.klt.min_points","Minimum consistent points",4,32,1,"points","More points require stronger tracking evidence, but can reject a small or partly hidden tag.")}</fieldset></section><section class="control-section" id="recognition-camera">${cameraControls(true)}</section><section class="control-section"><h2>All recognition options</h2>${select("detector.family","Printed tag family",["tag16h5","tag25h9","tag36h10","tag36h11"],"This must match the tags on the field and robots.")}${select("detector.backend","Decoder",[["opencv","OpenCV"],["pupil","Pupil AprilTags"],["auto","Automatic"]],"The actual backend is shown beside the image. An unavailable optional backend falls back to OpenCV.")}${select("detector.corner_refinement","Corner refinement",[["none","None"],["subpix","Subpixel"],["contour","Contour"],["apriltag","AprilTag"]],"Refinement can improve positions at an extra processing cost; availability depends on the decoder.")}${number("detector.min_marker_perimeter","Minimum relative tag perimeter","",{min:.001,step:.001,help:"Smaller values admit smaller candidates and increase the search workload."})}${fullSettings(camPath(),schema.properties.camera,"All settings for this camera")}</section>`;
+  return `<section class="control-section" id="recognition-method"><h2>Recognition method</h2>${select("detector.mode","Robot tags",[["detection","Detect every processed frame"],["klt","KLT with periodic identity checks"]],"Detection reads identities every frame. KLT follows image features between decoding passes.")}${check("detector.compare","Compare both methods on the same images","Adds processing load. Only the selected method controls the robots; interpret overall throughput with that extra cost in mind.")}${slider("detector.decimate","Detection downsampling",1,8,.1,"×","Lower keeps detail for small tags. Higher reduces the pixels analysed, but can miss tags.",["More detail","Less processing"])}</section><section class="control-section" id="local-tracking"><h2>Global search and local tracking</h2><p class="help">${active?"KLT is active. Errors or the identity-age limit can trigger decoding sooner.":"Detection searches every processed frame. The KLT settings below are kept for when you select KLT or enable comparison."}</p><fieldset ${active?"":"disabled"} style="border:0;padding:0;margin:20px 0 0;min-width:0">${slider("detector.klt.global_interval","Whole-image search interval",2,300,1,"frames","Search the whole processed image, including the current crop, for new or lost tags. Shorter intervals cost more CPU.")}<p class="interval-estimate" data-estimate="global_interval"></p>${slider("detector.klt.redetect_interval","Local identity check interval",1,300,1,"frames","Re-decode tags around their tracked position. Shorter intervals verify identities more frequently.")}<p class="interval-estimate" data-estimate="redetect_interval"></p>${slider("detector.klt.max_decode_age","Maximum time without decoding",.01,2,.01,"s","This time limit can force a check before the frame interval is reached.")}${slider("detector.klt.max_frame_gap","Maximum gap between images",.01,1,.01,"s","Reset optical flow after a longer pause; a longer limit accepts larger image changes.")}${slider("detector.klt.fb_error","Tracking consistency tolerance",.1,5,.1,"px","Lower rejects uncertain tracks sooner. Higher can retain less accurate tracks.")}${slider("detector.klt.min_points","Minimum consistent points",4,32,1,"points","More points require stronger tracking evidence, but can reject a small or partly hidden tag.")}</fieldset></section><section class="control-section" id="recognition-camera">${cameraControls()}</section><section class="control-section" id="recognition-advanced"><h2>Advanced recognition options</h2>${select("detector.family","Printed tag family",["tag16h5","tag25h9","tag36h10","tag36h11"],"This must match the tags on the field and robots.")}${select("detector.backend","Decoder",[["opencv","OpenCV"],["pupil","Pupil AprilTags"],["auto","Automatic"]],"The actual backend is shown beside the image. An unavailable optional backend falls back to OpenCV.")}${select("detector.corner_refinement","Corner refinement",[["none","None"],["subpix","Subpixel"],["contour","Contour"],["apriltag","AprilTag"]],"Refinement can improve positions at an extra processing cost; availability depends on the decoder.")}${number("detector.min_marker_perimeter","Minimum relative tag perimeter","",{min:.001,step:.001,help:"Smaller values admit smaller candidates and increase the search workload."})}</section>`;
 }
 
 function projectScreen() {
@@ -178,7 +245,7 @@ function cameraScreen() {
   const adjustments = cameraSetupOpen ? `<div class="stage-grid camera-adjustment">
     <section>${simpleCamera({fps:true,crop:cropMode})}</section><section>
       <div class="tabs" role="tablist" aria-label="Camera adjustments">${[["image","Image"],["framing","Framing"],["all","All settings"]].map(([id,label])=>`<button role="tab" data-action="camera-tab:${id}" aria-selected="${cameraTab===id}">${label}</button>`).join("")}</div>
-      ${cameraTab==="framing"?framing:cameraTab==="all"?schemaFields(camera(),schema.properties.camera,camPath()):cameraControls(true)}
+      ${cameraTab==="framing"?framing:cameraTab==="all"?schemaFields(camera(),schema.properties.camera,camPath()):cameraControls()}
       <div data-live-detail="setting-comparison"></div>
       <details><summary>Image quality measurements</summary><ul class="status-list" id="camera-checks"></ul></details>
     </section>
@@ -194,31 +261,53 @@ function cameraScreen() {
 
 const cornerNames = ["Top left", "Top right", "Bottom right", "Bottom left"];
 function fieldScreen() {
-  const assignments = cornerNames.map((name,index)=>`<button type="button" data-action="choose-corner:${index}" class="corner-choice" aria-pressed="${corner===index}">
-    <span>${e(name)}</span><strong>${cornerIds[index]==null?"Choose tag":"#"+cornerIds[index]}</strong></button>`).join("");
-  const options = [...new Set([...(scan?.tags||[]).map(t=>t.id),...cfg.world.tags.map(t=>t.id)])]
+  const detected = (scan?.tags||[]).filter(t=>t.role!=="robot");
+  const options = [...new Set([...detected.map(t=>t.id),...cornerIds,...cfg.world.tags.map(t=>t.id)])]
+    .filter(Number.isInteger)
     .filter(id=>!cfg.robots.some(r=>r.tag_id===id))
     .map(id=>`<option value="${id}" ${cornerIds[corner]===id?"selected":""}>#${id}</option>`).join("");
-  return heading("Match tags to the GAMA corners.", "Choose a corner on the plan, then click its detected tag in the image. Repeat for all four corners.")
+  return heading("Build the field plan.", "Assign a printed tag to each corner. Enter the centre-to-centre measurements on the plan, or estimate the layout from the printed tag size.")
     + `<div class="stage-grid"><section>
-      ${simpleCamera({overlay:true})}
-      <div class="inline-actions">${button("scan-tags","Find visible tags")}
-      <span class="help">${scan?.camera===selectedCamera?scan.tags.length+" tags found":"Switch views if another camera sees the tag."}</span></div>
+      <label class="field-stack">Field shape<select id="field-shape">
+        <option value="rectangle" ${fieldShape==="rectangle"?"selected":""}>Rectangle</option>
+        <option value="quadrilateral" ${fieldShape==="quadrilateral"?"selected":""}>Four-sided field · individual coordinates</option>
+      </select></label>
+      ${fieldEditor()}
+      <p class="help">The tag positions define the projection onto the field and its scale in metres. They affect robot positions, speeds and travel distances. Use the four actual coordinates if the tags form an irregular quadrilateral.</p>
+      <div class="inline-actions">${button("assign-field","Apply field plan","primary")}</div>
+      ${fieldEstimate?`<p id="field-estimate" class="help">${e(fieldEstimate)}</p>`:""}
+      <p data-live="field-status" class="help"></p>
+      <details><summary>Estimate from printed tags</summary>
+        <p class="help">Show all four floor tags in a single view. The estimate uses the size of the black squares and assumes the tags lie flat on the same surface.</p>
+        ${number("world.tag_size","Printed tag size","m",{min:.001,step:.001,help:"Measure the black square, excluding its white margin."})}
+        ${button("propose-field","Estimate field plan")}
+      </details>
+      ${fullSettings("world",schema.properties.world,"Advanced field settings")}
     </section><section>
-      <h2>Assign the four corners</h2>
-      <div id="corner-map" class="corner-map" aria-label="GAMA field corners">${assignments}</div>
+      ${simpleCamera({raw:true})}
+      <div class="inline-actions">${button("scan-tags","Find visible tags")}</div>
+      <p class="help">${scan?.camera===selectedCamera?`${detected.length} candidate tags detected in this view.`:"Switch views if another camera sees the tag."}</p>
       <label class="field-stack">Tag for ${e(cornerNames[corner])}<select id="corner-tag-choice">
         <option value="">Choose a tag</option>${options}</select></label>
-      <div class="field-row"><label for="field-width">Field width</label><span class="value-unit"><input id="field-width" type="number" min=".05" step=".01" value="${fieldWidth}"> m</span></div>
-      <div class="field-row"><label for="field-height">Field height</label><span class="value-unit"><input id="field-height" type="number" min=".05" step=".01" value="${fieldHeight}"> m</span></div>
-      <p class="help">Measure between the centres of the printed tags.</p>
-      <div class="inline-actions">${button("assign-field","Apply assignments","primary")}</div>
-      <p data-live="field-status" class="help"></p>
-      <details><summary>Estimate dimensions or edit field settings</summary>
-        ${number("world.tag_size","Printed tag size","m",{min:.001,step:.001,help:"Measure the black square, excluding its white margin."})}
-        ${button("propose-field","Estimate from this image")}${fullSettings("world",schema.properties.world,"All field settings")}
-      </details>
     </section></div>` + next("camera","Check camera placement");
+}
+
+function fieldEditor() {
+  const points = draftFieldPoints(), {px,py} = planGeometry(points);
+  const position = (x,y)=>`left:${x/6.2}%;top:${y/3.9}%`;
+  const corners = points.map(({x,y},i)=>`<button type="button" data-action="choose-corner:${i}" class="plan-corner"
+    style="${position(px(x),py(y))}" aria-pressed="${corner===i}" aria-label="${cornerNames[i]} · ${cornerIds[i]==null?"unassigned":"tag "+cornerIds[i]}">${cornerIds[i]==null?"?":"#"+cornerIds[i]}</button>`).join("");
+  const dimension = (id,label,value,x,y,min = "")=>`<label class="plan-dimension" style="${position(x,y)}"><span>${label}</span>
+    <input id="${id}" type="number" ${min} step="any" value="${value}" aria-label="${label} in metres"> m</label>`;
+  const [,tr,br,bl] = points;
+  const controls = fieldShape==="rectangle"
+    ? dimension("field-width","Width",fieldWidth,(px(bl.x)+px(br.x))/2,py(bl.y)+38,'min="0.001"')
+      + dimension("field-height","Height",fieldHeight,px(tr.x)+70,(py(tr.y)+py(br.y))/2,'min="0.001"')
+    : dimension("field-x","Corner X",points[corner].x,241,353)
+      + dimension("field-y","Corner Y",points[corner].y,420,353);
+  return `<div class="field-diagram guide-plan field-editor" aria-label="Editable field plan">
+    <svg viewBox="0 0 620 390" aria-hidden="true"><polygon points="${points.map(t=>`${px(t.x)},${py(t.y)}`).join(" ")}" fill="white" stroke="#111" stroke-width="2"/></svg>
+    ${corners}${controls}</div>`;
 }
 
 function robotPreparation(r) {
@@ -299,7 +388,19 @@ function trialControls() {
   return `<section class="control-section" id="motion-trial"><h2>Test these settings in motion</h2><ol class="trial-protocol"><li><strong>Still:</strong> keep the tag still and record a stationary trial to measure position spread.</li><li><strong>Moving:</strong> move it across the field, including the edges, at a representative speed. Record losses and interruptions.</li><li><strong>Compare:</strong> repeat the same action after a setting change; compare the saved reports. Enable parallel comparison to evaluate detection and KLT on the same images.</li></ol><p class="help">Record real observations, interruptions and processing time. A stationary trial measures position spread; a motion trial records losses and actual speed. Use a tag assigned in the Robots step; hand-held and stationary trials do not need a driver.</p><div class="field-stack"><label for="trial-tag">AprilTag ID</label><input id="trial-tag" type="number" min="0" step="1" value="${targets.find(r=>r.name===selectedRobot)?.tag_id??targets[0]?.tag_id??10}"></div><div class="field-stack"><label for="trial-motion">Test action</label><select id="trial-motion"><option value="manual">Move the tag by hand / observe the running model</option><option value="stationary">Keep the tag still</option><option value="robot">Drive a calibrated robot on a short repeated path</option></select></div><div class="field-row"><label for="trial-speed">Target travel speed</label><span class="value-unit"><input id="trial-speed" type="number" min="0.02" max="2" step="0.01" value="0.15"> m/s</span></div><p class="help">Used as a travel-speed ceiling for controlled robot motion. Hand motion is measured, not controlled. The recorded speed can be lower during turns, near the ends or while waiting for another robot.</p><div class="field-row"><label for="trial-duration">Recording duration</label><span class="value-unit"><input id="trial-duration" type="number" min="2" max="120" step="1" value="20"> s</span></div><div class="inline-actions">${button("start-trial","Start recording","primary")}${button("cancel-trial","Stop recording")}</div><p class="help">Changing camera, recognition or installation settings interrupts the recording and marks its result. A synthetic run is labelled and cannot validate real optical robustness.</p><div id="trial-results" aria-live="polite"></div><details><summary>Previous trials in this project</summary><div id="trial-history"></div></details></section>`;
 }
 function recognitionScreen() {
-  return heading("Balance refresh rate and reliable tracking.","Adjust recognition and the camera together. Measure the change, test movement, then keep the settings that work for this installation.")+`<div class="section-nav"><a href="#recognition-method">Recognition</a><a href="#local-tracking">Global & local tracking</a><a href="#recognition-camera">Camera</a><a href="#motion-trial">Motion trial</a></div><div class="workspace-grid">${cameraEvidence({recognition:true})}<section class="work-controls">${recognitionControls()}${trialControls()}</section></div>`+next("run","Keep settings & open control view");
+  const tabs = [["camera","Camera"],["method","Recognition"],["tracking","KLT"],["trial","Motion trial"]];
+  return heading("Balance refresh rate and reliable tracking.","Adjust the camera and recognition while checking the live image and measured rates.")+`<div class="workspace-grid recognition-layout">${cameraEvidence({recognition:true})}<section class="work-controls">
+    <div class="tabs recognition-tabs" aria-label="Recognition settings">${tabs.map(([id,label])=>button(`recognition-tab:${id}`,label,"",`aria-pressed="${recognitionTab===id}"`)).join("")}</div>
+    <div class="recognition-panels">${recognitionControls()}${trialControls()}</div>
+  </section></div>`+next("run","Keep settings & open control view");
+}
+
+function showRecognitionTab() {
+  const panels = {camera:["recognition-camera"],method:["recognition-method","recognition-advanced"],tracking:["local-tracking"],trial:["motion-trial"]};
+  for (const [tab, ids] of Object.entries(panels)) {
+    for (const id of ids) if ($("#"+id)) $("#"+id).hidden = tab!==recognitionTab;
+    $(`[data-action="recognition-tab:${tab}"]`)?.setAttribute("aria-pressed", String(tab===recognitionTab));
+  }
 }
 function drivingScreen() {
   return heading("Your installation, live.","Watch the field and its robots. If a check needs attention, return directly to its setup step.")+`<div class="workspace-grid">${cameraEvidence({recognition:true})}<section><h2>Installation checks</h2><ul class="status-list"><li><span>Field located</span><a href="#field" class="state" data-live="field-status"></a></li><li><span>GAMA connection</span><a href="#gama" class="state" data-live="gama-state"></a></li><li><span>Image quality</span><a href="#camera" class="state" data-live="quality-state"></a></li><li><span>Robot observations</span><a href="#recognition" class="state" data-live="robot-count"></a></li></ul><h2>Robots</h2><div id="run-robots"></div><div class="inline-actions">${button("place-robots","Send robots to saved start positions")}</div><p class="help">GAMA requests drive the robots when it runs. Stop all robots remains available at the top of every screen.</p><div class="control-section"><h2>Selected robot</h2><select id="run-robot-select" aria-label="Selected robot">${cfg.robots.map(r=>`<option ${r.name===selectedRobot?"selected":""}>${e(r.name)}</option>`).join("")}</select><div class="inline-actions">${button("home-here","Set its start position here")}${button("stop-one","Stop this robot")}</div><div class="field-row"><label for="drive-speed">Manual forward speed</label><span class="value-unit"><input id="drive-speed" type="number" value="0.1" min="0" max="0.5" step="0.01"> m/s</span></div><div class="drive-actions"><button id="drive-hold" type="button">Hold to move forward</button></div><p class="help">Release to stop. Movement also stops when the page loses focus.</p></div></section></div>`;
@@ -322,11 +423,11 @@ function render() {
   // Removing a live MJPEG image alone can leave its HTTP connection open.
   // Abort old streams before replacing the screen, keeping API requests free.
   $$('[data-stream]').forEach(img=>{img.src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";});
-  const needsVideo=["tags","field","camera"].includes(step)&&!status.cameras?.some(c=>c.processed_size&&!c.performance?.stale);
+  const needsVideo=step==="tags"&&!status.cameras?.some(c=>c.processed_size&&!c.performance?.stale);
   $("#workspace").innerHTML=needsVideo?heading("Connect a video source first.","This step needs a recent camera image. Your saved settings stay available while the source reconnects.")+button("step:sources","Connect video","primary"):(screens[step]||welcomeScreen)();
   const goal = $("#workspace > .section-goal");
   const firstColumn = $("#workspace > :is(.stage-grid, .workspace-grid, .start-layout, .installation-layout) > :first-child");
-  if (goal && firstColumn) {
+  if (goal && firstColumn && step!=="recognition") {
     const sectionNav = $("#workspace > .section-nav");
     if (sectionNav) firstColumn.prepend(sectionNav);
     firstColumn.prepend(goal);
@@ -335,11 +436,19 @@ function render() {
     img.addEventListener("load",()=>{img.dataset.ready="true";renderTagOverlay();});
     img.addEventListener("error",()=>img.dataset.ready="false");
   });
+  shownCameraCapabilities = JSON.stringify(camStatus()?.info?.capabilities ?? null);
+  if (step==="recognition") showRecognitionTab();
   attachCrop(); attachDrive(); updateLive(); renderTagOverlay(); renderTrials(); updateChanges();
 }
 
 function updateLive() {
   if(!status||!cfg)return;
+  const cameraSettingsEl = $("[data-camera-controls]");
+  const capabilities = JSON.stringify(camStatus()?.info?.capabilities ?? null);
+  if (cameraSettingsEl && shownCameraCapabilities!==capabilities && !cameraSettingsEl.contains(document.activeElement)) {
+    cameraSettingsEl.innerHTML = cameraSettings();
+    shownCameraCapabilities = capabilities;
+  }
   for (const fieldView of $$('[data-field-view]')) fieldView.innerHTML = fieldSVG(fieldView.dataset.fieldView);
   const reads = $("#placement-readings");
   if (reads) reads.innerHTML = placementReadings();
@@ -371,7 +480,8 @@ function updateLive() {
     "oldest-age":fmt(status.performance?.oldest_age_ms,0),
     "measurement-state":changing?"Applying settings… waiting for new measurements.":perf?.stale?"No recent processed frame. Connect this source to measure its rate.":perf?.settling?"Measuring the new settings… rates settle over a few seconds.":`Observed over ${fmt(perf?.window_s)} s · ${perf?.samples||0} processed frames · actual decoder ${c?.detector_backend||"starting"}`,
     "scene-coverage":`Scene coverage: ${covered}/${rates.length} enabled robots observed in the last second. One cycle requires a fresh observation of every enabled robot.`,
-    "received-rate":c?.info?.backend==="mobile"?`Received from phone: ${fmt(c.info.received_fps)} fps · measured at the receiver before recognition${c.info.received_fps==null?"; waiting for recent frames":""}.`:"Received frame rate: unavailable independently for this source. Processed FPS includes source waiting and decoding.",
+    "received-rate":c?.info?.backend==="mobile"?`Phone sent ${fmt(c.info.sent_fps)} fps · received ${fmt(c.info.received_fps)} fps · ${c.info.skipped_frames} frames skipped before analysis in the last 3 s${c.info.received_fps==null?" · waiting for recent frames":` · last JPEG decode ${fmt(c.info.jpeg_decode_ms)} ms`}`:"",
+    "capture-size":c?.info?.width&&c.info.height?`Actual capture: ${c.info.width} × ${c.info.height} px${c.info.actual_zoom>0?` · ${fmt(c.info.actual_zoom,2)}×`:""}${c.info.active_lens?` · active lens #${c.info.active_lens}`:""}`:"Waiting for capture dimensions.",
     "camera-error":c?.error||(!camera().enabled?"This camera is disabled.":"Live source; inspect the image as you adjust."),
     "field-status":status.world?.valid?`Located · ${status.world.world_tags_visible?.length||0} field tag(s) currently observed`:"Not located yet",
     "robot-visible":obs?.visible&&obs.age<.5?"Located":"Waiting for a position",
@@ -491,6 +601,7 @@ async function action(name) {
     return;
   }
   if (kind==="show-camera-settings") { cameraSetupOpen = !cameraSetupOpen; render(); return; }
+  if (kind==="recognition-tab") { recognitionTab=arg;showRecognitionTab();$(".recognition-panels").scrollTop=0;return; }
   if (kind==="choose-corner") { corner = Number(arg); render(); return; }
   if (kind==="start-coverage") {
     await flush();
@@ -524,7 +635,7 @@ async function action(name) {
     await flush();const input=kind==="copy-project"?$("#new-project-name"):$("#project-name");
     project=await api("POST","/api/projects",{name:input.value,empty:!!$("#project-empty")?.checked});
     if(Object.keys(preparationDraft).length){project=await api("PATCH",`/api/projects/${project.id}`,{preparation:preparationDraft});preparationDraft={};}
-    await changedExternally();location.hash="run";await go("run",false);message("Project saved. You can resume this installation later.");return;
+    await changedExternally();await navigateTo("sources");message("Project saved. Connect your video sources to continue.");return;
   }
   if(kind==="rename-project"){project=await api("PATCH",`/api/projects/${project.id}`,{name:$("#project-name").value});await refreshProject();render();return;}
   if(kind==="load-project"){
@@ -541,7 +652,8 @@ async function action(name) {
     while (cameras().some(c=>c.source===String(usbIndex))) usbIndex++;
     const source = sourceType==="usb" ? String(usbIndex) : sourceType==="custom" ? $("#new-camera-url").value.trim() : sourceType;
     if (!source) throw new Error("Enter the stream URL or video file to add.");
-    change("cameras", [...cfg.cameras, {name, source, enabled:true, mobile:copy(cfg.camera.mobile)}]);
+    change("cameras", [...cfg.cameras, {name, source, enabled:true,
+      mobile:{...copy(cfg.camera.mobile),camera_id:null,lens:"back",zoom:1}}]);
     await flush();
     selectedCamera = name;
     render();
@@ -566,23 +678,27 @@ async function action(name) {
     const id = Number(arg);
     if (cfg.robots.some(r=>r.tag_id===id)) throw new Error("That ID belongs to a robot. Use a separate printed tag for this corner.");
     cornerIds = cornerIds.map((previous,i)=>i===corner ? id : previous===id ? undefined : previous);
+    fieldEstimate = "";
     corner = (corner+1)%4;
     render();
     return;
   }
   if(kind==="assign-field"){
-    fieldWidth=Number($("#field-width").value);fieldHeight=Number($("#field-height").value);
-    if(!(fieldWidth>0&&fieldHeight>0)||cornerIds.length!==4||new Set(cornerIds).size!==4||cornerIds.some(id=>!Number.isInteger(id)))throw new Error("Choose four different corner tags and positive field dimensions.");
+    const points = draftFieldPoints();
+    if(new Set(cornerIds).size!==4||cornerIds.some(id=>!Number.isInteger(id)))throw new Error("Choose four different corner tags.");
+    if(!validFieldPoints(points))throw new Error("Enter positive dimensions or four convex corners ordered around the field.");
     if(cornerIds.some(id=>cfg.robots.some(r=>r.tag_id===id)))throw new Error("A field corner cannot use the same tag ID as a robot. Choose separate printed tags.");
-    const coords=[[0,fieldHeight],[fieldWidth,fieldHeight],[fieldWidth,0],[0,0]];
-    change("world.tags",cornerIds.map((id,i)=>({id,x:coords[i][0],y:coords[i][1]})));await flush();render();message("Corner assignments are live. Check the plan, then continue.");return;
+    change("world.tags",cornerIds.map((id,i)=>({id,...points[i]})));await flush();render();message("Field plan applied. Continue to check camera placement.");return;
   }
   if(kind==="propose-field"){
-    await flush();const data=await api("POST","/api/setup/propose_world",{camera:selectedCamera,duration:.6});
-    change("world.tags",data.tags);await flush();const tags=data.tags;
-    fieldWidth=Math.max(...tags.map(t=>t.x))-Math.min(...tags.map(t=>t.x));fieldHeight=Math.max(...tags.map(t=>t.y))-Math.min(...tags.map(t=>t.y));
-    cornerIds=[[0,fieldHeight],[fieldWidth,fieldHeight],[fieldWidth,0],[0,0]].map(([x,y])=>tags.reduce((a,b)=>Math.hypot(b.x-x,b.y-y)<Math.hypot(a.x-x,a.y-y)?b:a).id);
-    scan=data.scan;render();message("Field proposal applied. Check the dimensions and corner assignments before keeping it.");return;
+    await flush();
+    const cameraName = selectedCamera, shape = fieldShape;
+    const ids = cornerIds.every(Number.isInteger) && new Set(cornerIds).size===4 ? cornerIds : undefined;
+    const data=await api("POST","/api/setup/propose_world",{camera:cameraName,duration:.6,shape,ids,ordered:true});
+    if(step!=="field"||selectedCamera!==cameraName||fieldShape!==shape)return;
+    setFieldDraft(data.tags,true);
+    scan=data.scan;fieldEstimate=`Estimated from the printed tags · fit ${fmt(data.estimated.rms_px,2)} px. Check the plan and apply it when ready.`;
+    render();return;
   }
   if(kind==="crop-field"||kind==="clear-crop"){
     await flush();const before=copy(camera().crop);const data=await api("POST",`/api/cameras/${encodeURIComponent(selectedCamera)}/crop`,{mode:kind==="crop-field"?"field":"none",save:false});
@@ -698,11 +814,20 @@ async function savePreparation(el) {
 async function inputChanged(el) {
   if(el.dataset.prep)return savePreparation(el);
   if(el.dataset.autoPath){change(el.dataset.autoPath,el.checked?null:10);await flush();render();return;}
+  if(el.dataset.cameraSize!==undefined){
+    const [width,height] = el.value.split(":").map(Number), path = camPath();
+    if(width>0&&height>0){change(path+".width",width);change(path+".height",height);el.closest("[data-camera-controls]").innerHTML=cameraSettings();}
+    return;
+  }
   if(el.dataset.path){
     if(!el.validity.valid)return;
     let value=el.type==="checkbox"?el.checked:el.dataset.select!==undefined?JSON.parse(el.value):el.dataset.string!==undefined?el.value:el.value===""?null:Number(el.value);
     if(typeof value==="number"&&!Number.isFinite(value))return;
     change(el.dataset.path,value);
+    if(el.dataset.path===camPath()+".mobile.lens")change(camPath()+".mobile.camera_id",null);
+    if(el.dataset.path===camPath()+".mobile.lens"||el.dataset.path===camPath()+".mobile.camera_id"){
+      const settings = el.closest("[data-camera-controls]");if(settings)settings.innerHTML=cameraSettings();
+    }
     const autoEl=$(`[data-auto-path="${CSS.escape(el.dataset.path)}"]`);if(autoEl)autoEl.checked=value===null;
     const sliderEl=$(`[data-range="${CSS.escape(el.dataset.path)}"]`);if(sliderEl){sliderEl.disabled=value===null;if(value!==null)sliderEl.value=value;}
     if(el.dataset.path==="detector.mode"||el.dataset.path==="detector.compare"){await flush();render();}
@@ -711,7 +836,11 @@ async function inputChanged(el) {
   if(el.dataset.jsonPath){let value;try{value=JSON.parse(el.value);}catch{throw new Error("Enter valid JSON before applying this setting.");}change(el.dataset.jsonPath,value);return;}
   if(el.id==="camera-select"){selectedCamera=el.value;scan=null;cropMode=false;render();if(step==="field")await scanFieldView();return;}
   if(el.id==="new-camera-source"){$("#new-camera-url-row").hidden=el.value!=="custom";return;}
-  if(el.id==="corner-tag-choice"&&el.value){await action("field-tag:"+el.value);return;}
+  if(el.id==="corner-tag-choice"){
+    if(el.value) await action("field-tag:"+el.value);
+    else {cornerIds[corner]=undefined;fieldEstimate="";render();}
+    return;
+  }
   if(el.id==="source-kind"){
     const sources={mobile:"mobile",synthetic:"synthetic",usb:"0",custom:""};
     if(el.value==="custom"){
@@ -720,10 +849,24 @@ async function inputChanged(el) {
     }
     change(`${camPath()}.source`,sources[el.value]);await flush();render();return;
   }
-  if(el.id==="active-corner"){corner=Number(el.value);renderTagOverlay();return;}
-  if(el.dataset.cornerIndex!==undefined){cornerIds[Number(el.dataset.cornerIndex)]=el.value===""?undefined:Number(el.value);return;}
-  if(el.id==="field-width")fieldWidth=Number(el.value);
-  if(el.id==="field-height")fieldHeight=Number(el.value);
+  if(el.id==="field-shape"){fieldPoints=draftFieldPoints();fieldShape=el.value;fieldEstimate="";render();return;}
+  if(["field-width","field-height","field-x","field-y"].includes(el.id)){
+    if(!el.validity.valid||!Number.isFinite(el.valueAsNumber)){el.value=el.defaultValue;return;}
+    if(el.id==="field-width")fieldWidth=el.valueAsNumber;
+    if(el.id==="field-height")fieldHeight=el.valueAsNumber;
+    if(el.id==="field-x")fieldPoints[corner].x=el.valueAsNumber;
+    if(el.id==="field-y")fieldPoints[corner].y=el.valueAsNumber;
+    fieldEstimate="";
+    // Reflow the plan without replacing its inputs during keyboard or pointer navigation.
+    const replacement=document.createElement("template");replacement.innerHTML=fieldEditor();
+    const plan=$(".field-editor");
+    plan.querySelector("polygon").setAttribute("points",replacement.content.querySelector("polygon").getAttribute("points"));
+    const positions = $$(".plan-corner,.plan-dimension",replacement.content);
+    $$(".plan-corner,.plan-dimension",plan).forEach((item,i)=>item.style.cssText=positions[i].style.cssText);
+    el.defaultValue=el.value;
+    $("#field-estimate")?.remove();
+    return;
+  }
   if(el.id==="run-robot-select"){stopDrive();selectedRobot=el.value;return;}
   if(el.id==="setup-robot-select"){stopDrive();selectedRobot=el.value;render();return;}
   if(el.id==="import-project"){
@@ -812,10 +955,10 @@ function hasLiveVideo(name) {
   return !!current?.processed_size && current.performance?.stale===false;
 }
 
-function simpleCamera({fps=false, overlay=false, crop=false}={}) {
+function simpleCamera({fps=false, overlay=false, crop=false, raw=false}={}) {
   const options = cameras().map(c=>`<option value="${e(c.name)}" ${c.name===selectedCamera?"selected":""}>${e(c.name)}${c.enabled?"":" (disabled)"}</option>`).join("");
   return `<div class="toolbar"><label for="camera-select">Camera view</label><select id="camera-select">${options}</select></div>
-    ${camera().enabled?video(camera(),{overlay,crop}):'<p class="empty">This source is disabled.</p>'}
+    ${camera().enabled?video(camera(),{overlay,crop,raw}):'<p class="empty">This source is disabled.</p>'}
     ${fps?'<p class="source-rate" data-live="source-rate"></p>':""}`;
 }
 
@@ -833,13 +976,13 @@ function sourcesScreen() {
         <label class="field-stack" id="new-camera-url-row" hidden>Stream URL or video file<input id="new-camera-url"></label>
       </div>
       <p class="help download-app">Use a phone as a camera with <a href="https://github.com/projet-tango/tango-camera-mobile/releases" target="_blank" rel="noopener">Tango Camera for Android</a>.</p>
-      ${camera().enabled?video(camera()):'<p class="empty">This source is disabled.</p>'}
+      ${camera().enabled?video(camera(),{raw:true}):'<p class="empty">This source is disabled.</p>'}
       <details><summary>When to use Recognition &amp; performance</summary>
         <p class="help">Once the field and robots are in view, use it to compare tag tracking, tune processing speed and run motion trials.</p>
         <a href="#recognition">Open Recognition &amp; performance</a>
       </details>
     </section><section>
-      ${sourceControls()}
+      ${sourceControls()}${cameraControls()}
     </section></div>` + next("tags","Continue to tag reading");
 }
 
@@ -861,23 +1004,54 @@ function tagsScreen() {
 }
 
 function readFieldAssignments() {
-  const tags = cfg.world.tags;
+  setFieldDraft(cfg.world.tags);
+  fieldEstimate = "";
+  scan = null;
+}
+
+function setFieldDraft(tags, keepOrder=false) {
   const xs = tags.map(tag=>tag.x), ys = tags.map(tag=>tag.y);
   const left = Math.min(...xs), right = Math.max(...xs), bottom = Math.min(...ys), top = Math.max(...ys);
-  fieldWidth = tags.length && right>left ? right-left : 1.6;
-  fieldHeight = tags.length && top>bottom ? top-bottom : 1;
-  cornerIds = [[left,top],[right,top],[right,bottom],[left,bottom]].map(([x,y])=>tags.find(t=>t.x===x&&t.y===y)?.id);
+  const box = boxPoints(Number.isFinite(left)?left:0,Number.isFinite(bottom)?bottom:0,right>left?right-left:1.6,top>bottom?top-bottom:1);
+  const rectangular = box.map(({x,y})=>tags.find(t=>Math.abs(t.x-x)<1e-8&&Math.abs(t.y-y)<1e-8));
+  fieldShape = tags.length===4&&rectangular.some(t=>!t)?"quadrilateral":"rectangle";
+  let ordered = rectangular;
+  if(fieldShape==="quadrilateral" && keepOrder) ordered=tags;
+  else if(fieldShape==="quadrilateral"){
+    const cx = xs.reduce((a,b)=>a+b,0)/4, cy = ys.reduce((a,b)=>a+b,0)/4;
+    ordered = [...tags].sort((a,b)=>Math.atan2(b.y-cy,b.x-cx)-Math.atan2(a.y-cy,a.x-cx));
+    const bottomLeft = ordered.reduce((best,t,i)=>t.x+t.y<ordered[best].x+ordered[best].y?i:best,0);
+    ordered = [1,2,3,0].map(offset=>ordered[(bottomLeft+offset)%4]);
+  }
+  fieldWidth = right>left ? Number((right-left).toFixed(8)) : 1.6;
+  fieldHeight = top>bottom ? Number((top-bottom).toFixed(8)) : 1;
+  fieldPoints = fieldShape==="quadrilateral"?ordered.map(({x,y})=>({x,y})):box;
+  cornerIds = ordered.map(t=>t?.id);
   corner = 0;
-  scan = null;
+}
+
+function boxPoints(left,bottom,width,height) {
+  return [[left,bottom+height],[left+width,bottom+height],[left+width,bottom],[left,bottom]].map(([x,y])=>({x,y}));
+}
+
+function draftFieldPoints() {
+  return fieldShape==="quadrilateral"?fieldPoints:boxPoints(Math.min(...fieldPoints.map(t=>t.x)),Math.min(...fieldPoints.map(t=>t.y)),fieldWidth,fieldHeight);
+}
+
+function validFieldPoints(points) {
+  // Consecutive edges must turn clockwise at every corner.
+  return points.every((a,i)=>{
+    const b=points[(i+1)%4],c=points[(i+2)%4];
+    return Number.isFinite(a.x)&&Number.isFinite(a.y)&&(b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x)<-1e-10;
+  });
 }
 
 function fieldAssignmentsApplied() {
   if (cornerIds.length!==4 || new Set(cornerIds).size!==4 || cornerIds.some(id=>id==null)) return false;
   const tags = cfg.world.tags;
   if (tags.length!==4) return false;
-  const [a,b,c,d] = cornerIds.map(id=>tags.find(t=>t.id===id));
-  return !!(a&&b&&c&&d && a.x===d.x && b.x===c.x && a.y===b.y && c.y===d.y && a.x<b.x && a.y>d.y
-    && Math.abs(b.x-a.x-fieldWidth)<.0001 && Math.abs(a.y-d.y-fieldHeight)<.0001);
+  const points = draftFieldPoints();
+  return validFieldPoints(points)&&points.every(({x,y},i)=>tags.some(t=>t.id===cornerIds[i]&&Math.hypot(t.x-x,t.y-y)<1e-7));
 }
 
 async function scanFieldView() {
@@ -919,15 +1093,21 @@ function fieldPlan(mode) {
   return `<div class="field-diagram guide-plan" data-field-view="${mode}">${fieldSVG(mode)}</div>`;
 }
 
+function planGeometry(tags, editing=false) {
+  const xs = tags.map(t=>t.x),ys = tags.map(t=>t.y);
+  const left=Math.min(...xs),bottom=Math.min(...ys),width=Math.max(...xs)-left||1,height=Math.max(...ys)-bottom||1;
+  const scale=Math.min((editing?406:536)/width,(editing?232:280)/height),w=width*scale,h=height*scale;
+  const x0=((editing?580:620)-w)/2,y0=((editing?336:366)-h)/2;
+  return {bottom,width,height,w,h,x0,y0,px:x=>x0+(x-left)*scale,py:y=>y0+h-(y-bottom)*scale};
+}
+
 function fieldSVG(mode="run") {
   const tags = cfg.world.tags;
   if (tags.length<3) return '<p class="empty">Connect video and assign the field corners to build this view.</p>';
-  const xs = tags.map(t=>t.x),ys = tags.map(t=>t.y);
-  const left = Math.min(...xs),bottom = Math.min(...ys),width = Math.max(...xs)-left||1,height = Math.max(...ys)-bottom||1;
-  const maxWidth = 536, maxHeight = 280;
-  const scale = Math.min(maxWidth/width,maxHeight/height), w = width*scale, h = height*scale;
-  const x0 = (620-w)/2, y0 = (366-h)/2;
-  const px = x=>x0+(x-left)*scale, py = y=>y0+h-(y-bottom)*scale;
+  const {bottom,width,height,w,h,x0,y0,px,py} = planGeometry(tags);
+  const bounds = status.world?.bounds?.length>=3 ? status.world.bounds
+    : (tags.length===4?cornerIds.map(id=>tags.find(t=>t.id===id)).filter(Boolean):tags).map(t=>[t.x,t.y]);
+  const outline = bounds.map(([x,y])=>`${px(x)},${py(y)}`).join(" ");
   const covered = mode==="robots" ? coverageReport()?.summary?.coverage?.zones||[] : [];
   const regionGrid = mode==="robots" ? Array.from({length:9},(_,i)=>`<rect x="${x0+(i%3)*w/3}" y="${y0+Math.floor(i/3)*h/3}" width="${w/3}" height="${h/3}" fill="${covered.includes(i)?"#e4f4e8":"#fff"}" stroke="#c6c6c6"/>`).join("") : "";
   const markers = tags.map(tag=>{
@@ -944,8 +1124,8 @@ function fieldSVG(mode="run") {
       <text y="-20" text-anchor="middle">${e(name)}${r.visible?"":" (last seen)"}</text></g>`;
   }).join("");
   return `<svg viewBox="0 0 620 390" role="img" aria-label="GAMA field plan">
-    <rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="white" stroke="#111" stroke-width="2"/>
-    ${regionGrid}${markers}${robots}
+    <polygon points="${outline}" fill="white" stroke="#111" stroke-width="2"/>
+    ${regionGrid?`<defs><clipPath id="coverage-outline"><polygon points="${outline}"/></clipPath></defs><g clip-path="url(#coverage-outline)">${regionGrid}</g>`:""}${markers}${robots}
     <text x="310" y="382" text-anchor="middle">${fmt(width,2)} × ${fmt(height,2)} m · ${status.world?.valid?"field mapped":"awaiting field mapping"}</text>
   </svg>`;
 }
@@ -999,5 +1179,5 @@ function installationChecklist() {
 }
 
 function runScreen() {
- return heading(project?.name||"Your installation","The field is your workspace. Follow the next setup action, or open a setting below to adjust it.")+`<div class="installation-layout"><section>${fieldPlan("run")}<div class="quick-settings">${[["sources","Video sources"],["field","Field & corners"],["camera","Camera settings"],["robots","Robot settings"],["recognition","Recognition & robustness"]].map(([id,title])=>`<details><summary>${title}</summary><p class="help">Open the dedicated workspace with live video, precise values and measurements.</p>${id==="camera"?cameraControls(true):id==="recognition"?select("detector.mode","Robot tag tracking",[["detection","Detection"],["klt","KLT"]])+number("detector.decimate","Downsampling","×",{min:1,max:8,step:.1}):""}${button(`step:${id}`,`Open ${title.toLowerCase()}`)}</details>`).join("")}</div><details><summary>Drive and inspect robots</summary>${drivingScreen()}</details></section><aside id="installation-checklist">${installationChecklist()}</aside></div>`;
+ return heading(project?.name||"Your installation","The field is your workspace. Follow the next setup action, or open a setting below to adjust it.")+`<div class="installation-layout"><section>${fieldPlan("run")}<div class="quick-settings">${[["sources","Video sources"],["field","Field & corners"],["camera","Camera settings"],["robots","Robot settings"],["recognition","Recognition & robustness"]].map(([id,title])=>`<details><summary>${title}</summary><p class="help">Open the dedicated workspace with live video, precise values and measurements.</p>${id==="camera"?cameraControls():id==="recognition"?select("detector.mode","Robot tag tracking",[["detection","Detection"],["klt","KLT"]])+number("detector.decimate","Downsampling","×",{min:1,max:8,step:.1}):""}${button(`step:${id}`,`Open ${title.toLowerCase()}`)}</details>`).join("")}</div><details><summary>Drive and inspect robots</summary>${drivingScreen()}</details></section><aside id="installation-checklist">${installationChecklist()}</aside></div>`;
 }

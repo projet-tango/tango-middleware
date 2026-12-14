@@ -273,7 +273,7 @@ def create_web_app(app: App) -> FastAPI:
         return Response(jpg, media_type="image/jpeg")
 
     @api.get("/api/stream.mjpg")
-    def stream(camera: Optional[str] = None):
+    def stream(camera: Optional[str] = None, raw: bool = False):
         cam = _camera(camera)
 
         def gen():
@@ -284,7 +284,7 @@ def create_web_app(app: App) -> FastAPI:
                 u = app.unit(cam)
                 if u is not None and u.frame_seq != last_seq:
                     last_seq = u.frame_seq
-                    jpg = app.annotated_jpeg(camera=cam)
+                    jpg = app.annotated_jpeg(camera=cam, raw=raw)
                     if jpg:
                         yield b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n"
                 time.sleep(max(0.01, period - (time.time() - t0)))
@@ -507,13 +507,20 @@ def create_web_app(app: App) -> FastAPI:
         out they are estimated from the printed tag size (world.tag_size), no measuring needed."""
         scan = deploy.scan_tags(app, min(10.0, max(0.1, float(data.get("duration", 1.0)))), _camera(data.get("camera")))
         rot, mirror, ids = int(data.get("rotation", 0)), bool(data.get("mirror", False)), data.get("ids")
+        ordered = data.get("ordered") is True
         estimated = None
         try:
             width, height = data.get("width"), data.get("height")
             if not width or not height:
-                estimated = deploy.estimate_field(scan, app.cfg.world.tag_size, rot, mirror, ids)
+                tag_size = float(data.get("tag_size", app.cfg.world.tag_size))
+                if not 0 < tag_size < float("inf"):
+                    raise ValueError("Enter a positive printed tag size")
+                if data.get("shape") == "quadrilateral":
+                    tags, estimated = deploy.estimate_quadrilateral(scan, tag_size, ids)
+                    return {"tags": tags, "scan": scan, "estimated": estimated}
+                estimated = deploy.estimate_field(scan, tag_size, rot, mirror, ids, ordered)
                 width, height = width or estimated["width"], height or estimated["height"]
-            tags = deploy.propose_world_corners(scan["tags"], float(width), float(height), rot, mirror, ids)
+            tags = deploy.propose_world_corners(scan["tags"], float(width), float(height), rot, mirror, ids, ordered)
         except (ValueError, KeyError) as exc:
             _bad(exc)
         return {"tags": tags, "scan": scan, "estimated": estimated}

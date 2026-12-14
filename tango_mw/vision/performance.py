@@ -6,11 +6,13 @@ import time
 import numpy as np
 
 
-def _hz(times, now, window=3.0):
+def sample_rate(times, now, window=3.0, *, through_now=False):
     recent = [t for t in times if now - t <= window]
     if len(recent) < 2 or now - recent[-1] > 1.0:
         return None
-    return (len(recent) - 1) / max(1e-6, now - recent[0])
+    # Camera rates use observed inter-frame intervals. Scene rates also decay as observations age.
+    end = now if through_now else recent[-1]
+    return (len(recent) - 1) / max(1e-6, end - recent[0])
 
 
 class CameraPerformance:
@@ -54,7 +56,7 @@ class CameraPerformance:
         span = now - times[0] if times else 0
         fresh = bool(rows) and now - times[-1] <= 1
         work = [r[1] for r in rows]
-        return {"processed_fps": _hz(times, now), "samples": len(rows), "window_s": span,
+        return {"processed_fps": sample_rate(times, now), "samples": len(rows), "window_s": span,
                 "settling": len(rows) < 10 or span < 1, "stale": not fresh,
                 "work_mean_ms": float(np.mean(work)) if work and fresh else None,
                 "work_p95_ms": float(np.percentile(work, 95)) if work and fresh else None,
@@ -92,10 +94,10 @@ class ScenePerformance:
     def describe(self, now=None):
         now = time.monotonic() if now is None else now
         with self.lock:
-            robots = {n: {"fresh_hz": _hz(ts, now), "age_ms": (now - self.fresh_at[n]) * 1000
+            robots = {n: {"fresh_hz": sample_rate(ts, now, through_now=True), "age_ms": (now - self.fresh_at[n]) * 1000
                           if n in self.fresh_at else None} for n, ts in self.times.items()}
             # A complete cycle requires a fresh observation of every configured enabled robot.
-            return {"scene_hz": _hz(self.cycles, now), "robots": robots,
+            return {"scene_hz": sample_rate(self.cycles, now, through_now=True), "robots": robots,
                     "oldest_age_ms": max(r["age_ms"] for r in robots.values())
                     if robots and all(r["age_ms"] is not None for r in robots.values()) else None,
                     "definition": "one cycle includes a fresh observation of every enabled robot"}

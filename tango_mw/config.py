@@ -48,7 +48,8 @@ class MobileCameraConfig(_Model):
         47801, description="HTTPS port of the web camera page (iPhone/browser, self-signed certificate). Empty = disabled")
     require_code: bool = Field(True, description="Require the pairing code (recommended: otherwise any device on the network can send frames)")
     pairing_code: str = Field("", description="Pairing code (generated automatically when empty)")
-    lens: Literal["back", "front"] = Field("back", description="Phone lens to use")
+    lens: Literal["back", "front"] = Field("back", description="Default camera direction when no specific camera is selected")
+    camera_id: Optional[str] = Field(None, max_length=256, description="Specific camera exposed by the connected phone")
     jpeg_quality: int = Field(80, ge=30, le=100, description="JPEG quality sent by the phone")
     focus: Literal["auto", "infinity"] = Field("auto", description="infinity: fixed focus (avoids autofocus 'hunting')")
     exposure_compensation: int = Field(0, description="Exposure compensation (in steps, phone dependent)")
@@ -57,8 +58,7 @@ class MobileCameraConfig(_Model):
         None, gt=0, le=1000,
         description="Cap the exposure time (ms) to limit motion blur; the phone raises the ISO instead. "
                     "Empty = phone auto-exposure. Under mains lighting prefer 10 or 20 (50 Hz) / 8.3 or 16.7 (60 Hz) to avoid flicker")
-    zoom: float = Field(1.0, ge=1.0, le=10.0, description="Phone camera zoom (1 = widest). Clamped to what the lens offers; "
-                                                        "zooming in makes the tags larger in the image (more pixels per tag)")
+    zoom: float = Field(1.0, gt=0, description="Phone camera zoom relative to its default view (1×), limited by the selected camera")
     stale_after: float = Field(3.0, gt=0, description="A phone that has sent no frame for (s) can be replaced by another one")
 
 

@@ -1154,11 +1154,15 @@ class App:
             "config_path": str(self.config_path) if self.config_path else None,
         }
 
-    def annotated_jpeg(self, quality: Optional[int] = None, camera: Optional[str] = None) -> Optional[bytes]:
+    def annotated_jpeg(self, quality: Optional[int] = None, camera: Optional[str] = None,
+                       raw: bool = False) -> Optional[bytes]:
         u = self.unit(camera)
         if u is None or u.frame is None:
             return None
         frame, own = u.frame, u.snapshot
+        if raw:
+            ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, int(quality or self.cfg.web.jpeg_quality)])
+            return buf.tobytes() if ok else None
         # this camera's tags and homography; the robots as fused from every camera
         snap = WorldSnapshot(stamp=own.stamp, H=own.H, reprojection_error=own.reprojection_error, bounds=own.bounds,
                              detections=own.detections, held=own.held, fps=u.fps, robots=self.snapshot.robots)

@@ -76,7 +76,7 @@ def scan_tags(app, duration: float = 1.0, camera: Optional[str] = None) -> Dict[
 
 def propose_world_corners(tags: List[Dict[str, Any]], width: float, height: float,
                           rotation: int = 0, mirror: bool = False,
-                          ids: Optional[List[int]] = None) -> List[Dict[str, Any]]:
+                          ids: Optional[List[int]] = None, ordered: bool = False) -> List[Dict[str, Any]]:
     """Pick the 4 tags closest to the image corners and give them world coordinates.
 
     Assumes the camera looks down with image "up" ~ world +y. `rotation`
@@ -88,13 +88,13 @@ def propose_world_corners(tags: List[Dict[str, Any]], width: float, height: floa
     if len(cand) < 4:
         raise ValueError(f"at least 4 non-robot tags must be visible, {len(cand)} found")
     pts = {t["id"]: (t["u"], t["v"]) for t in cand}
-    pick = [
+    pick = ids if ordered and ids is not None else [
         min(pts, key=lambda i: pts[i][0] + pts[i][1]),   # image top-left
         max(pts, key=lambda i: pts[i][0] - pts[i][1]),   # image top-right
         max(pts, key=lambda i: pts[i][0] + pts[i][1]),   # image bottom-right
         min(pts, key=lambda i: pts[i][0] - pts[i][1]),   # image bottom-left
     ]
-    if len(set(pick)) != 4:
+    if len(pick) != 4 or len(set(pick)) != 4:
         raise ValueError("cannot identify 4 distinct corners (tags too aligned?)")
     world = [(0.0, height), (width, height), (width, 0.0), (0.0, 0.0)]
     k = (int(rotation) // 90) % 4
@@ -105,15 +105,33 @@ def propose_world_corners(tags: List[Dict[str, Any]], width: float, height: floa
 
 
 def estimate_field(scan: Dict[str, Any], tag_size: float, rotation: int = 0, mirror: bool = False,
-                   ids: Optional[List[int]] = None) -> Dict[str, Any]:
+                   ids: Optional[List[int]] = None, ordered: bool = False) -> Dict[str, Any]:
     """Width and height of the field from the printed size of the corner tags (no measuring)."""
     from .survey import field_size
 
-    unit = propose_world_corners(scan["tags"], 1.0, 1.0, rotation, mirror, ids)
+    unit = propose_world_corners(scan["tags"], 1.0, 1.0, rotation, mirror, ids, ordered)
     corners_world = {t["id"]: (t["x"], t["y"]) for t in unit}
     obs = {t["id"]: np.asarray(t["corners"]) for t in scan["tags"] if t["id"] in corners_world and t.get("corners")}
     w, h, rms = field_size(obs, tag_size, corners_world)
     return {"width": round(w, 3), "height": round(h, 3), "rms_px": round(rms, 2), "tag_size": tag_size}
+
+
+def estimate_quadrilateral(scan: Dict[str, Any], tag_size: float,
+                           ids: Optional[List[int]]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Survey the selected corners in TL, TR, BR, BL order, using the bottom edge as +x."""
+    from .survey import survey
+
+    if ids is None:
+        ids = [t["id"] for t in propose_world_corners(scan["tags"], 1.0, 1.0)]
+    if len(ids) != 4 or len(set(ids)) != 4:
+        raise ValueError("Choose four different corner tags")
+    observations = {t["id"]: np.asarray(t["corners"]) for t in scan["tags"]
+                    if t["id"] in ids and t.get("corners")}
+    if len(observations) != 4:
+        raise ValueError("Show all four selected corner tags in one camera to estimate this layout")
+    result = survey(observations, dict.fromkeys(ids, tag_size), [ids[3], ids[2]])
+    tags = [{"id": i, "x": round(result.positions[i][0], 4), "y": round(result.positions[i][1], 4)} for i in ids]
+    return tags, {"rms_px": round(result.rms_px, 2), "tag_size": tag_size}
 
 
 def measure_tags(scan: Dict[str, Any], ids: Optional[List[int]] = None) -> List[Dict[str, Any]]:

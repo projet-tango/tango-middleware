@@ -61,3 +61,30 @@ main{max-width:1600px;margin:auto;padding:28px 4% 32px;min-height:calc(100vh - 2
 .workspace-grid>.evidence{position:static}
 @media(max-width:1000px){.guide-actions{padding-inline:24px}.stage-grid{grid-template-columns:minmax(0,1fr);gap:18px}.stage-grid>section{width:100%}}
 @media(max-width:620px){.guide-actions{padding-inline:20px;justify-content:space-between}.stop-controls #release-stop{padding:6px 8px}.guide-plan svg{font-size:20px}.stage-grid .video{min-height:165px;aspect-ratio:1.75}.robot-checklist{padding-inline-start:18px}}
+
+.field-editor{position:relative;overflow:visible;margin:18px 0 24px}
+.plan-corner,.plan-dimension{position:absolute;transform:translate(-50%,-50%)}
+.plan-corner{padding:4px 9px;background:#fff;font-size:13px;min-width:34px}
+.plan-corner[aria-pressed=true]{background:var(--ink);color:#fff}
+.plan-dimension{display:grid;grid-template-columns:auto auto;align-items:center;gap:2px 4px;padding:3px 5px;background:#fff;border-radius:6px;font-size:12px;white-space:nowrap}
+.plan-dimension>span{grid-column:1/-1}
+.plan-dimension input{width:66px;padding:2px 4px;font-size:13px}
+.recognition-layout{gap:24px}
+.recognition-tabs{border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:12px;flex-wrap:wrap}
+.recognition-tabs button[aria-pressed=true]{background:var(--ink);color:#fff}
+.recognition-panels>.control-section:first-of-type,.recognition-panels>.control-section#recognition-camera{margin-top:0;padding-top:0;border-top:0}
+@media(min-width:1001px){
+  .recognition-layout{--panes-height:max(365px,calc(100dvh - var(--guide-top,88px) - 80px));}
+  .recognition-layout>.evidence{position:sticky;top:calc(var(--guide-top,88px) + 58px);max-height:var(--panes-height);overflow:auto;padding-inline-end:10px}
+  .recognition-layout .video{min-height:0;max-height:min(300px,36dvh);aspect-ratio:1.8}
+  .recognition-layout>.work-controls{display:flex;flex-direction:column;max-height:var(--panes-height)}
+  .recognition-panels{overflow:auto;padding:0 12px 8px 0}
+}
+@media(max-width:620px){
+  .plan-corner{padding:2px 5px;min-width:25px;font-size:11px}
+  .plan-dimension{font-size:10px}
+  .plan-dimension input{width:49px;font-size:12px}
+  .recognition-layout .recognition-evidence{max-height:50dvh;overflow:auto}
+  .recognition-layout .video{min-height:0;max-height:28dvh}
+  .recognition-panels{max-height:47dvh;overflow:auto;padding-inline-end:7px}
+}

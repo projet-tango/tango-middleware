@@ -39,6 +39,7 @@ import secrets
 import socket
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -51,6 +52,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from ..config import AppConfig
 from .camera import FrameSource
+from .performance import sample_rate
 
 log = logging.getLogger(__name__)
 
@@ -125,10 +127,11 @@ class _Client:
     last_frame: float = 0.0
     frames: int = 0
     bytes: int = 0
-    fps: float = 0.0
     width: int = 0
     height: int = 0
     stats: Dict[str, Any] = field(default_factory=dict)
+    capabilities: Dict[str, Any] = field(default_factory=dict)
+    arrivals: deque = field(default_factory=lambda: deque(maxlen=360))
 
     def describe(self) -> Dict[str, Any]:
         now = time.time()
@@ -136,7 +139,8 @@ class _Client:
             "device": self.device, "name": self.name, "platform": self.platform, "app_version": self.app_version,
             "address": self.address, "secure": self.secure, "connected_for": now - self.connected_at,
             "frame_age": (now - self.last_frame) if self.last_frame else None, "frames": self.frames,
-            "fps": self.fps, "kbytes": self.bytes // 1024, "width": self.width, "height": self.height, "stats": self.stats,
+            "fps": sample_rate(self.arrivals, time.monotonic()) or 0.0, "kbytes": self.bytes // 1024,
+            "width": self.width, "height": self.height, "stats": self.stats,
         }
 
 
@@ -346,23 +350,21 @@ class MobileHub:
             sl = self._slots.get(slot)
             if sl is None or sl.client is not client:
                 return
-            dt = now - client.last_frame if client.last_frame else 0.0
             client.last_frame = client.last_activity = now
             client.frames += 1
             client.bytes += len(data)
-            if 0 < dt < 5:
-                client.fps = 0.9 * client.fps + 0.1 / dt if client.fps else 1.0 / dt
-        with self._cond:
-            sl.jpeg, sl.stamp = data, now
-            sl.seq += 1
-            self._cond.notify_all()
+            client.arrivals.append(time.monotonic())
+            with self._cond:
+                sl.jpeg, sl.stamp = data, now
+                sl.seq += 1
+                self._cond.notify_all()
 
     # ------------------------------------------------------------------ phone control
     def settings(self, slot: Optional[str] = None) -> Dict[str, Any]:
         cam = self.cfg.camera_named(slot) or self.cfg.camera
         m = cam.mobile
         return {"type": "settings", "camera": cam.name, "width": cam.width, "height": cam.height, "fps": cam.fps,
-                "jpeg_quality": m.jpeg_quality, "lens": m.lens, "focus": m.focus,
+                "jpeg_quality": m.jpeg_quality, "lens": m.lens, "camera_id": m.camera_id, "focus": m.focus,
                 "exposure_compensation": m.exposure_compensation, "torch": m.torch,
                 "max_exposure_ms": m.max_exposure_ms, "zoom": m.zoom}
 
@@ -422,14 +424,15 @@ class MobileHub:
 
     def describe(self) -> Dict[str, Any]:
         m = self.cfg.camera.mobile
-        c = self.client
-        cams = [{"camera": n, "device": self._bindings.get(n), "client": sl.client.describe() if sl.client else None}
-                for n, sl in self._slots.items()]
+        with self._lock:
+            cams = [{"camera": n, "device": self._bindings.get(n), "client": sl.client.describe() if sl.client else None}
+                    for n, sl in self._slots.items()]
+        client = next((cam["client"] for cam in cams if cam["client"]), None)
         return {
             "running": bool(self._servers), "error": self.error, "https_error": self.https_error,
             "port": m.port, "https_port": m.https_port if not self.https_error else None,
             "require_code": m.require_code, "pairing_code": m.pairing_code,
-            "discovery": self._udp is not None, "client": c.describe() if c else None, "cameras": cams, **self.urls(),
+            "discovery": self._udp is not None, "client": client, "cameras": cams, **self.urls(),
         }
 
     def waiting_reason(self, slot: Optional[str] = None) -> Optional[str]:
@@ -560,6 +563,8 @@ class MobileHub:
                             continue
                         if isinstance(data, dict) and data.get("type") == "stats":
                             c.stats = {k: v for k, v in data.items() if k != "type"}
+                        elif isinstance(data, dict) and data.get("type") == "capabilities":
+                            c.capabilities = {k: v for k, v in data.items() if k != "type"}
             except (WebSocketDisconnect, RuntimeError):
                 pass
             finally:
@@ -591,19 +596,55 @@ class MobileSource(FrameSource):
         self.slot = slot or (hub.slot_names() or ["main"])[0]
         sl = hub._slots.get(self.slot)
         self._seq = sl.seq if sl else 0
+        self._latest = None
+        self._decoded = threading.Condition()
+        self._closed = False
+        self._skips = deque(maxlen=360)
+        self._decode_ms = 0.0
+        self._worker = threading.Thread(target=self._decode, args=(self._seq,), daemon=True,
+                                        name=f"jpeg-{self.slot}")
+        self._worker.start()
+
+    def _decode(self, previous: int) -> None:
+        # Pipeline JPEG decoding with recognition. Keep one decoded frame so overload adds no backlog.
+        while not self._closed:
+            seq, jpg, stamp = self.hub.wait_frame(self.slot, previous, timeout=0.5)
+            if self._closed or self.hub._slots.get(self.slot) is None:
+                return
+            if seq == previous or jpg is None:
+                continue
+            previous = seq
+            start = time.perf_counter()
+            try:
+                frame = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+            except cv2.error:
+                continue
+            if frame is not None:
+                with self._decoded:
+                    self._decode_ms = (time.perf_counter() - start) * 1000
+                    self._latest = seq, frame, stamp
+                    self._decoded.notify()
 
     def read(self):
-        seq, jpg, stamp = self.hub.wait_frame(self.slot, self._seq, timeout=0.5)
-        if seq == self._seq or jpg is None:
-            return False, None, time.time()
-        self._seq = seq
-        frame = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
-        if frame is None:
-            return False, None, stamp
+        with self._decoded:
+            self._decoded.wait_for(lambda: self._latest is not None or self._closed, timeout=0.5)
+            if self._closed or self._latest is None:
+                return False, None, time.time()
+            seq, frame, stamp = self._latest
+            self._latest = None
+            if seq > self._seq + 1:
+                self._skips.append((time.monotonic(), seq - self._seq - 1))
+            self._seq = seq
         c = self.hub.client_of(self.slot)
         if c is not None:
             c.height, c.width = frame.shape[:2]
         return True, frame, stamp
+
+    def close(self) -> None:
+        with self._decoded:
+            self._closed = True
+            self._latest = None
+            self._decoded.notify_all()
 
     def status_error(self) -> Optional[str]:
         return self.hub.waiting_reason(self.slot)
@@ -614,12 +655,21 @@ class MobileSource(FrameSource):
 
     def info(self) -> dict:
         c = self.hub.client_of(self.slot)
+        now = time.monotonic()
+        with self.hub._lock:
+            received = sample_rate(c.arrivals, now) if c else None
+        with self._decoded:
+            while self._skips and now - self._skips[0][0] > 3:
+                self._skips.popleft()
+            skipped = sum(count for _, count in self._skips)
         d = {"backend": "mobile", "width": c.width if c else 0, "height": c.height if c else 0,
-             "fps": c.fps if c else 0.0,
-             # Measured by the websocket receiver, independently of source.read/recognition.
-             "received_fps": c.fps if c and c.frames > 1 and time.time() - c.last_frame <= 1 else None}
+             "fps": received or 0.0, "received_fps": received, "skipped_frames": skipped,
+             "jpeg_decode_ms": self._decode_ms, "sent_fps": c.stats.get("fps") if c else None}
         if c:
             d["device"] = c.name
+            d["capabilities"] = c.capabilities
+            d["active_lens"] = c.stats.get("active_lens")
+            d["actual_zoom"] = c.stats.get("actual_zoom")
         return d
 
 
